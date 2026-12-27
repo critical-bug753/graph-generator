@@ -1,7 +1,12 @@
 <resources>
-    <!-- Base application theme. Using AppCompat as a shell for Compose -->
-    <style name="Base.Theme.GraphGenerator" parent="Theme.AppCompat.Light.NoActionBar">
-        <!-- Customize your theme here. -->
+    <!-- Base application theme. -->
+    <style name="Base.Theme.GraphGenerator" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Primary / secondary swatches. -->
+        <item name="colorPrimary">@color/palette_primary</item>
+        <item name="colorOnPrimary">@color/palette_on_primary</item>
+        <item name="colorSecondary">@color/palette_secondary</item>
+        <item name="colorOnSecondary">@color/palette_on_secondary</item>
+        <item name="android:statusBarColor">?attr/colorPrimary</item>
     </style>
 
     <style name="Theme.GraphGenerator" parent="Base.Theme.GraphGenerator" />

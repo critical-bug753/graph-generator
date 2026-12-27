@@ -1,40 +1,148 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.yourcollege.graphgenerator
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import android.content.Context
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import com.github.mikephil.charting.charts.LineChart
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScienceGameScreen(navController: NavController, viewModel: GameViewModel = viewModel()) {
+    val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    var chartInstance by remember { mutableStateOf<LineChart?>(null) }
-    var expanded by remember { mutableStateOf(false) }
-    val mathOps = listOf("sin(x)", "cos(x)", "tan(x)", "asin(x)", "acos(x)", "atan(x)", "sqrt(x)", "abs(x)", "log10(x)", "exp(x)", "x^2", "x^3")
+
+    LaunchedEffect(Unit) {
+        viewModel.onLevelUp = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        viewModel.onEquationInvalid = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
+    val errorColor = MaterialTheme.colorScheme.error
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val colorT = remember { Animatable(0f) }
+    LaunchedEffect(viewModel.score) {
+        val target = if (viewModel.score >= 90) 1f else (viewModel.score / 90f)
+        colorT.animateTo(target.coerceIn(0f, 1f), tween(300, easing = LinearEasing))
+    }
+    val userColor = lerp(errorColor, primaryColor, colorT.value)
+
+    val drawProgress = remember { Animatable(0f) }
+    LaunchedEffect(viewModel.evaluateTrigger) {
+        drawProgress.snapTo(0f)
+        drawProgress.animateTo(1f, tween(1000, easing = LinearEasing))
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Graphing Game - Level ${viewModel.level}") },
+                title = {
+                    Column {
+                        Text("Graph Match")
+                        Text(
+                            "Lvl ${viewModel.level} · ${viewModel.levelName}",
+                            fontSize = 12.sp,
+                            color = NocturnalGlass.onSurfaceVariant
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
+                    val (isDark, toggleTheme) = LocalThemeToggle.current
+                    IconButton(onClick = toggleTheme) {
+                        Icon(
+                            imageVector = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
+                            contentDescription = if (isDark) "Switch to light theme" else "Switch to dark theme"
+                        )
+                    }
+                    Text(
+                        text = "Score: ${viewModel.score}/100",
+                        color = userColor,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(end = 8.dp),
+                        fontSize = 18.sp
+                    )
                     IconButton(onClick = {
-                        chartInstance?.let { exportGamePdf(context, it, viewModel) }
+                        GameReportExporter.exportGamePdf(
+                            context = context,
+                            targetEquation = viewModel.targetEquation,
+                            userEquation = viewModel.userEquation,
+                            score = viewModel.score,
+                            level = viewModel.level,
+                            targetPoints = viewModel.targetDataPoints,
+                            userPoints = viewModel.userDataPoints,
+                            xMin = viewModel.xMin,
+                            xMax = viewModel.xMax
+                        )
                     }) {
                         Icon(Icons.Default.Share, contentDescription = "Export")
                     }
@@ -42,62 +150,320 @@ fun ScienceGameScreen(navController: NavController, viewModel: GameViewModel = v
             )
         }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-            Text("Score: ${viewModel.score}", style = MaterialTheme.typography.headlineSmall)
-            GraphView(
-                dataPoints = viewModel.userDataPoints,
-                ghostPoints = viewModel.targetDataPoints,
-                modifier = Modifier.fillMaxWidth().height(300.dp),
-                onChartCreated = { chartInstance = it }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+        ) {
+             GameCanvas(
+                targetPoints = viewModel.targetDataPoints,
+                userPoints = viewModel.userDataPoints,
+                xMin = viewModel.xMin,
+                xMax = viewModel.xMax,
+                userColor = userColor,
+                drawProgress = drawProgress.value,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
             )
-            Spacer(Modifier.height(16.dp))
-            
-            Text("Quick Operators:", style = MaterialTheme.typography.labelLarge)
-            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val quickOps = listOf("sin(", "cos(", "tan(", "sqrt(", "abs(", "^")
-                quickOps.forEach { op ->
-                    SuggestionChip(
-                        onClick = { viewModel.userEquation += op },
-                        label = { Text(op) }
+
+            // Level progress indicators
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                (1..7).forEach { index ->
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(
+                                if (index <= viewModel.level) NocturnalGlass.primary else NocturnalGlass.surfaceVariant,
+                                RoundedCornerShape(4.dp)
+                            )
+                    )
+                    if (index < 7) {
+                        Spacer(Modifier.width(4.dp))
+                    }
+                }
+            }
+
+            // Accuracy progress
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = NocturnalGlass.surfaceContainerLowest.copy(alpha = 0.7f)
+                ),
+                border = BorderStroke(1.dp, NocturnalGlass.outlineVariant.copy(alpha = 0.3f))
+            ) {
+                Column(modifier = Modifier.padding(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Match Accuracy", fontSize = 12.sp, color = NocturnalGlass.onSurfaceVariant)
+                        Text(
+                            "${viewModel.score}%",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NocturnalGlass.secondary
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { viewModel.score / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = NocturnalGlass.secondary,
+                        trackColor = NocturnalGlass.surfaceVariant
                     )
                 }
             }
 
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = !expanded }
-            ) {
-                TextField(
-                    value = viewModel.userEquation,
-                    onValueChange = { viewModel.userEquation = it },
-                    readOnly = false,
-                    label = { Text("Build Equation y = ...") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+            viewModel.errorMessage?.let { err ->
+                Text(
+                    text = err,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    mathOps.forEach { op ->
-                        DropdownMenuItem(
-                            text = { Text(op) },
-                            onClick = {
-                                viewModel.userEquation += op
-                                expanded = false
-                            }
-                        )
+            }
+
+            androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = viewModel.userEquation,
+                onValueChange = { viewModel.userEquation = it },
+                readOnly = false,
+                label = { Text("Build equation y = ...") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                singleLine = true,
+                trailingIcon = {
+                    if (viewModel.userEquation.isNotEmpty()) {
+                        TextButton(onClick = { viewModel.backspace() }) { Text("⌫") }
                     }
                 }
-            }
-            
-            Spacer(Modifier.height(16.dp))
+            )
+
+            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+
+            MathKeypad(
+                onKey = { token ->
+                    when (token) {
+                        "C" -> viewModel.clearEquation()
+                        "⌫" -> viewModel.backspace()
+                        "=" -> viewModel.evaluateUserEquation()
+                        "π" -> viewModel.appendToEquation("pi")
+                        "e" -> viewModel.appendToEquation("e")
+                        else -> viewModel.appendToEquation(token)
+                    }
+                },
+                modifier = Modifier.padding(8.dp)
+            )
+
             Button(
                 onClick = { viewModel.evaluateUserEquation() },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                enabled = !viewModel.isEvaluating
             ) {
-                Text("Evaluate & Score")
+                Text(if (viewModel.isEvaluating) "Evaluating…" else "Evaluate & Score")
+            }
+
+            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+        }
+
+        if (viewModel.levelComplete) {
+            val isLastLevel = viewModel.level >= GameViewModel.MAX_LEVEL
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissLevelComplete() },
+                title = { Text(if (isLastLevel) "All Levels Complete!" else "Match Achieved!") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Score: ${viewModel.score} / 100", fontWeight = FontWeight.Bold)
+                        Text("Target: y = ${viewModel.targetEquation}")
+                        Text("Yours:  y = ${viewModel.userEquation}")
+                    }
+                },
+                confirmButton = {
+                    if (isLastLevel) {
+                        Button(onClick = { viewModel.dismissLevelComplete() }) {
+                            Text("Keep Playing")
+                        }
+                    } else {
+                        Button(onClick = { viewModel.advanceToNextLevel() }) {
+                            Text("Next Level")
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.dismissLevelComplete() }) {
+                        Text("Inspect Curve")
+                    }
+                }
+            )
+        }
+    }
+}
+
+private data class KeypadButton(val label: String, val span: Int = 1)
+
+@Composable
+private fun MathKeypad(modifier: Modifier = Modifier, onKey: (String) -> Unit) {
+    val buttons = listOf(
+        KeypadButton("7"), KeypadButton("8"), KeypadButton("9"),
+        KeypadButton("/"), KeypadButton("("),
+        KeypadButton("4"), KeypadButton("5"), KeypadButton("6"),
+        KeypadButton("*"), KeypadButton(")"),
+        KeypadButton("1"), KeypadButton("2"), KeypadButton("3"),
+        KeypadButton("-"), KeypadButton("^"),
+        KeypadButton("0"), KeypadButton("π"), KeypadButton("e"),
+        KeypadButton("+"), KeypadButton("."),
+        KeypadButton("sin("), KeypadButton("cos("), KeypadButton("tan("),
+        KeypadButton("log("), KeypadButton("abs("),
+        KeypadButton("exp("), KeypadButton("sqrt("), KeypadButton("x"),
+        KeypadButton("C"), KeypadButton("⌫")
+    )
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(5),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        userScrollEnabled = false,
+        modifier = modifier.height(330.dp),
+        contentPadding = PaddingValues(4.dp)
+    ) {
+        items(
+            items = buttons,
+            key = { it.label + it.span.toString() },
+            span = { GridItemSpan(it.span) }
+        ) { btn ->
+            when {
+                btn.label == "=" -> Button(
+                    onClick = { onKey("=") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(
+                            NocturnalGlass.primary,
+                            RoundedCornerShape(12.dp)
+                        ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NocturnalGlass.primary,
+                        contentColor = NocturnalGlass.onPrimary
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                ) { Text("=") }
+                btn.label == "C" -> Button(
+                    onClick = { onKey("C") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(
+                            NocturnalGlass.error.copy(alpha = 0.1f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .border(
+                            1.dp,
+                            NocturnalGlass.error.copy(alpha = 0.3f),
+                            RoundedCornerShape(12.dp)
+                        ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = NocturnalGlass.error
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                ) { Text("C") }
+                btn.label == "⌫" -> Button(
+                    onClick = { onKey("⌫") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(
+                            NocturnalGlass.surfaceVariant.copy(alpha = 0.5f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .border(
+                            1.dp,
+                            NocturnalGlass.outlineVariant.copy(alpha = 0.3f),
+                            RoundedCornerShape(12.dp)
+                        ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = NocturnalGlass.onSurfaceVariant
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                ) { Text("⌫") }
+                btn.label in listOf("sin(", "cos(", "tan(", "log(", "sqrt(", "abs(", "exp(") -> Button(
+                    onClick = { onKey(btn.label) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(
+                            NocturnalGlass.primary.copy(alpha = 0.1f),
+                            RoundedCornerShape(12.dp)
+                        ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = NocturnalGlass.primary
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                ) { Text(btn.label) }
+                btn.label in listOf("π", "e") -> Button(
+                    onClick = { onKey(btn.label) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(
+                            NocturnalGlass.tertiary.copy(alpha = 0.1f),
+                            RoundedCornerShape(12.dp)
+                        ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = NocturnalGlass.tertiary
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                ) { Text(btn.label) }
+                else -> Button(
+                    onClick = { onKey(btn.label) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(
+                            NocturnalGlass.surfaceVariant.copy(alpha = 0.4f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .border(
+                            1.dp,
+                            NocturnalGlass.outlineVariant.copy(alpha = 0.2f),
+                            RoundedCornerShape(12.dp)
+                        ),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = NocturnalGlass.onSurface
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                ) { Text(btn.label) }
             }
         }
+    }
+
+    Spacer(Modifier.height(16.dp))
+
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Text(
+            "by Critical_Bug",
+            fontSize = 10.sp,
+            color = NocturnalGlass.onSurfaceVariant.copy(alpha = 0.3f)
+        )
     }
 }

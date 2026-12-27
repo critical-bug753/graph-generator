@@ -1,11 +1,13 @@
 package com.yourcollege.graphgenerator
 
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,6 +40,15 @@ fun DoubleIntegrationScreen(navController: NavController, viewModel: DoubleInteg
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
+                },
+                actions = {
+                    val (isDark, toggleTheme) = LocalThemeToggle.current
+                    IconButton(onClick = toggleTheme) {
+                        Icon(
+                            imageVector = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
+                            contentDescription = if (isDark) "Switch to light theme" else "Switch to dark theme"
+                        )
+                    }
                 }
             )
         }
@@ -48,69 +60,122 @@ fun DoubleIntegrationScreen(navController: NavController, viewModel: DoubleInteg
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            // Region Plot
             IntegrationCanvas(viewModel, modifier = Modifier.fillMaxWidth().height(350.dp))
 
             viewModel.errorMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 8.dp))
+                Text(it, color = NocturnalGlass.error, modifier = Modifier.padding(vertical = 8.dp))
             }
 
             Spacer(Modifier.height(16.dp))
 
-            // Info Section
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text("Region Analysis", fontWeight = FontWeight.Bold)
-                    Text("Outer Limits: [${viewModel.outerMin}, ${viewModel.outerMax}]")
-                    Text("Integrand: f(x,y) = ${viewModel.integrand}")
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NocturnalGlass.surfaceContainerLowest.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .border(1.dp, NocturnalGlass.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+            ) {
+                Column {
+                    Text("Region Analysis", fontWeight = FontWeight.Bold, color = NocturnalGlass.onSurface)
+                    Text("Outer Limits: [${viewModel.outerMin}, ${viewModel.outerMax}]", color = NocturnalGlass.onSurfaceVariant)
+                    Text("Integrand: f(x,y) = ${viewModel.integrand}", color = NocturnalGlass.onSurfaceVariant)
                 }
             }
 
             Spacer(Modifier.height(16.dp))
 
-            // Inputs
             Row(Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = viewModel.outerMin,
                     onValueChange = { viewModel.outerMin = it },
                     label = { Text("a (Outer Min)") },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = NocturnalGlass.primary,
+                        unfocusedBorderColor = NocturnalGlass.outlineVariant,
+                        focusedTextColor = NocturnalGlass.onSurface,
+                        unfocusedTextColor = NocturnalGlass.onSurface,
+                        focusedLabelColor = NocturnalGlass.primary,
+                        unfocusedLabelColor = NocturnalGlass.onSurfaceVariant,
+                        cursorColor = NocturnalGlass.primary
+                    )
                 )
                 Spacer(Modifier.width(8.dp))
                 OutlinedTextField(
                     value = viewModel.outerMax,
                     onValueChange = { viewModel.outerMax = it },
                     label = { Text("b (Outer Max)") },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = NocturnalGlass.primary,
+                        unfocusedBorderColor = NocturnalGlass.outlineVariant,
+                        focusedTextColor = NocturnalGlass.onSurface,
+                        unfocusedTextColor = NocturnalGlass.onSurface,
+                        focusedLabelColor = NocturnalGlass.primary,
+                        unfocusedLabelColor = NocturnalGlass.onSurfaceVariant,
+                        cursorColor = NocturnalGlass.primary
+                    )
                 )
             }
-            
+
             OutlinedTextField(
                 value = viewModel.innerLower,
                 onValueChange = { viewModel.innerLower = it },
                 label = { Text("g1(x) (Lower Locus)") },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = NocturnalGlass.primary,
+                    unfocusedBorderColor = NocturnalGlass.outlineVariant,
+                    focusedTextColor = NocturnalGlass.onSurface,
+                    unfocusedTextColor = NocturnalGlass.onSurface,
+                    focusedLabelColor = NocturnalGlass.primary,
+                    unfocusedLabelColor = NocturnalGlass.onSurfaceVariant,
+                    cursorColor = NocturnalGlass.primary
+                )
             )
             OutlinedTextField(
                 value = viewModel.innerUpper,
                 onValueChange = { viewModel.innerUpper = it },
                 label = { Text("g2(x) (Upper Locus)") },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = NocturnalGlass.primary,
+                    unfocusedBorderColor = NocturnalGlass.outlineVariant,
+                    focusedTextColor = NocturnalGlass.onSurface,
+                    unfocusedTextColor = NocturnalGlass.onSurface,
+                    focusedLabelColor = NocturnalGlass.primary,
+                    unfocusedLabelColor = NocturnalGlass.onSurfaceVariant,
+                    cursorColor = NocturnalGlass.primary
+                )
             )
             OutlinedTextField(
                 value = viewModel.integrand,
                 onValueChange = { viewModel.integrand = it },
                 label = { Text("f(x,y) (Integrand)") },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = NocturnalGlass.primary,
+                    unfocusedBorderColor = NocturnalGlass.outlineVariant,
+                    focusedTextColor = NocturnalGlass.onSurface,
+                    unfocusedTextColor = NocturnalGlass.onSurface,
+                    focusedLabelColor = NocturnalGlass.primary,
+                    unfocusedLabelColor = NocturnalGlass.onSurfaceVariant,
+                    cursorColor = NocturnalGlass.primary
+                )
             )
 
             Spacer(Modifier.height(16.dp))
 
             Button(
-                onClick = { viewModel.calculate() },
-                modifier = Modifier.fillMaxWidth()
+                onClick = { viewModel.calculateAsync() },
+                enabled = !viewModel.isCalculating,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NocturnalGlass.primary,
+                    contentColor = NocturnalGlass.onPrimary
+                )
             ) {
-                Text("Visualize & Integrate")
+                Text(if (viewModel.isCalculating) "Integrating…" else "Visualize & Integrate")
             }
 
             Spacer(Modifier.height(12.dp))
@@ -118,7 +183,62 @@ fun DoubleIntegrationScreen(navController: NavController, viewModel: DoubleInteg
             Text(
                 text = if (viewModel.result.isNaN()) "Math Error" else "Value ≈ ${"%.5f".format(viewModel.result)}",
                 style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = NocturnalGlass.primary,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            AssistChip(
+                onClick = { },
+                label = { Text("Method: Composite Simpson's 1/3 (n = 100)") },
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = NocturnalGlass.primaryContainer.copy(alpha = 0.4f),
+                    labelColor = NocturnalGlass.onSurface
+                )
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            // Floating data panel
+            Card(
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .width(200.dp),
+                shape = RoundedCornerShape(8.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = NocturnalGlass.surfaceContainerHigh.copy(alpha = 0.7f)
+                ),
+                border = BorderStroke(1.dp, NocturnalGlass.outlineVariant.copy(alpha = 0.3f))
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text("Current Variables", fontWeight = FontWeight.Bold, color = NocturnalGlass.onSurface, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Limit a: ${viewModel.outerMin}", color = NocturnalGlass.primary, fontFamily = FontFamily.Monospace)
+                    Text("Limit b: ${viewModel.outerMax}", color = NocturnalGlass.primary, fontFamily = FontFamily.Monospace)
+                    Spacer(Modifier.height(4.dp))
+                    HorizontalDivider(color = NocturnalGlass.outlineVariant.copy(alpha = 0.3f), thickness = 1.dp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("g1(x): ${viewModel.innerLower}", color = NocturnalGlass.secondary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Text("g2(x): ${viewModel.innerUpper}", color = NocturnalGlass.tertiary, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    Spacer(Modifier.height(4.dp))
+                    HorizontalDivider(color = NocturnalGlass.outlineVariant.copy(alpha = 0.3f), thickness = 1.dp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Vol ≈ ${if (viewModel.result.isNaN()) "Error" else "%.3f".format(viewModel.result)}",
+                        fontWeight = FontWeight.Bold,
+                        color = NocturnalGlass.primary,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                "by Critical_Bug",
+                fontSize = 10.sp,
+                color = NocturnalGlass.onSurfaceVariant.copy(alpha = 0.3f),
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )
         }
@@ -139,8 +259,8 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
     )
 
     Box(modifier = modifier
-        .background(Color(0xFFFDFDFD))
-        .border(1.dp, Color.LightGray)) {
+        .background(NocturnalGlass.surfaceContainerLowest)
+        .border(1.dp, NocturnalGlass.outlineVariant.copy(alpha = 0.3f), RoundedCornerShape(12.dp))) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val bounds = viewModel.plotBounds
             val canvasWidth = size.width
@@ -150,15 +270,15 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
             fun yToPx(y: Float): Float = canvasHeight - (y - bounds.yMin) / (bounds.yMax - bounds.yMin) * canvasHeight
 
             // Grid & Axis
-            drawLine(Color(0xFFEEEEEE), Offset(xToPx(0f), 0f), Offset(xToPx(0f), canvasHeight), 2f)
-            drawLine(Color(0xFFEEEEEE), Offset(0f, yToPx(0f)), Offset(canvasWidth, yToPx(0f)), 2f)
+            drawLine(NocturnalGlass.outlineVariant.copy(alpha = 0.4f), Offset(xToPx(0f), 0f), Offset(xToPx(0f), canvasHeight), 2f)
+            drawLine(NocturnalGlass.outlineVariant.copy(alpha = 0.4f), Offset(0f, yToPx(0f)), Offset(canvasWidth, yToPx(0f)), 2f)
 
             if (viewModel.boundaryCurves.isEmpty()) return@Canvas
 
-            // Shaded Region (strictly between outer limits and curves)
+            // Shaded Region
             val lowerCurve = viewModel.boundaryCurves.find { it.id == "lower" }
             val upperCurve = viewModel.boundaryCurves.find { it.id == "upper" }
-            
+
             if (lowerCurve != null && upperCurve != null) {
                 val path = Path()
                 lowerCurve.points.forEachIndexed { i, p ->
@@ -169,7 +289,7 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
                     path.lineTo(xToPx(p.x), yToPx(p.y))
                 }
                 path.close()
-                drawPath(path, Color.Gray.copy(alpha = 0.15f), style = Fill)
+                drawPath(path, NocturnalGlass.secondary.copy(alpha = 0.2f), style = Fill)
             }
 
             // Draw Boundary Curves with Labels
@@ -184,7 +304,6 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
                 }
                 drawPath(path, curve.color, style = Stroke(width = 3f))
 
-                // On-graph Equation Labels
                 if (curve.points.isNotEmpty()) {
                     val labelIdx = curve.points.size / 2
                     val labelPos = curve.points[labelIdx]
@@ -209,9 +328,9 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
                 val idx = (stripProgress * (lowerCurve.points.size - 1)).toInt()
                 val p1 = lowerCurve.points[idx]
                 val p2 = upperCurve.points[idx]
-                
+
                 drawLine(
-                    color = Color.Black.copy(alpha = 0.4f),
+                    color = NocturnalGlass.secondary.copy(alpha = 0.5f),
                     start = Offset(xToPx(p1.x), yToPx(p1.y)),
                     end = Offset(xToPx(p2.x), yToPx(p2.y)),
                     strokeWidth = 6f

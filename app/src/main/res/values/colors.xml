@@ -2,4 +2,70 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!-- Nocturnal Glass palette (dark primary). -->
+    <color name="ng_primary">#FFC0C1FF</color>
+    <color name="ng_on_primary">#FF1000A9</color>
+    <color name="ng_primary_container">#FF8083FF</color>
+    <color name="ng_on_primary_container">#FF0D0096</color>
+    <color name="ng_secondary">#FF4FDBC8</color>
+    <color name="ng_on_secondary">#FF003731</color>
+    <color name="ng_secondary_container">#FF04B4A2</color>
+    <color name="ng_on_secondary_container">#FF003F38</color>
+    <color name="ng_tertiary">#FFFFB2B7</color>
+    <color name="ng_on_tertiary">#FF67001B</color>
+    <color name="ng_tertiary_container">#FFFF516A</color>
+    <color name="ng_on_tertiary_container">#FF5B0017</color>
+    <color name="ng_error">#FFFFB4AB</color>
+    <color name="ng_on_error">#FF690005</color>
+    <color name="ng_error_container">#FF93000A</color>
+    <color name="ng_on_error_container">#FFFFDAD6</color>
+    <color name="ng_background">#FF0B1326</color>
+    <color name="ng_on_background">#FFDAE2FD</color>
+    <color name="ng_surface">#FF0B1326</color>
+    <color name="ng_on_surface">#FFDAE2FD</color>
+    <color name="ng_surface_variant">#FF2D3449</color>
+    <color name="ng_on_surface_variant">#FFC7C4D7</color>
+    <color name="ng_outline">#FF908FA0</color>
+    <color name="ng_outline_variant">#FF464554</color>
+    <color name="ng_inverse_surface">#FFDAE2FD</color>
+    <color name="ng_inverse_on_surface">#FF283044</color>
+    <color name="ng_inverse_primary">#FF494BD6</color>
+    <color name="ng_surface_tint">#FFC0C1FF</color>
+
+    <!-- Precision Grapher (light) palette. -->
+    <color name="pg_primary">#FF24389C</color>
+    <color name="pg_on_primary">#FFFFFFFF</color>
+    <color name="pg_primary_container">#FF3F51B5</color>
+    <color name="pg_on_primary_container">#FFCACFFF</color>
+    <color name="pg_secondary">#FF006A60</color>
+    <color name="pg_on_secondary">#FFFFFFFF</color>
+    <color name="pg_secondary_container">#FF85F6E5</color>
+    <color name="pg_on_secondary_container">#FF007166</color>
+    <color name="pg_tertiary">#FF4B3386</color>
+    <color name="pg_on_tertiary">#FFFFFFFF</color>
+    <color name="pg_tertiary_container">#FF634CA0</color>
+    <color name="pg_on_tertiary_container">#FFDACBFF</color>
+    <color name="pg_error">#FFBA1A1A</color>
+    <color name="pg_on_error">#FFFFFFFF</color>
+    <color name="pg_error_container">#FFFFDAD6</color>
+    <color name="pg_on_error_container">#FF93000A</color>
+    <color name="pg_background">#FFFDF8FD</color>
+    <color name="pg_on_background">#FF1C1B1F</color>
+    <color name="pg_surface">#FFFDF8FD</color>
+    <color name="pg_on_surface">#FF1C1B1F</color>
+    <color name="pg_surface_variant">#FFE5E1E7</color>
+    <color name="pg_on_surface_variant">#FF454652</color>
+    <color name="pg_outline">#FF757684</color>
+    <color name="pg_outline_variant">#FFC5C5D4</color>
+    <color name="pg_inverse_surface">#FF313034</color>
+    <color name="pg_inverse_on_surface">#FFF4EFF5</color>
+    <color name="pg_inverse_primary">#FFBAC3FF</color>
+    <color name="pg_surface_tint">#FF4355B9</color>
+
+    <!-- Legacy palette aliases (kept for XML theme compatibility). -->
+    <color name="palette_primary">#FFC0C1FF</color>
+    <color name="palette_on_primary">#FF1000A9</color>
+    <color name="palette_secondary">#FF4FDBC8</color>
+    <color name="palette_on_secondary">#FF003731</color>
 </resources>

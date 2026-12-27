@@ -15,12 +15,23 @@ class EngineeringViewModel : ViewModel() {
     val dataPoints = mutableStateListOf<EngineeringDataPoint>()
 
     fun configureSeries(count: Int) {
-        numSeries = count
+        val safeCount = count.coerceIn(1, 5)
+        if (safeCount == numSeries) return
+
+        val oldLabels = seriesLabels.toList()
+        numSeries = safeCount
         seriesLabels.clear()
-        for (i in 1..count) {
-            seriesLabels.add("Series $i")
+        for (i in 0 until safeCount) {
+            seriesLabels.add(oldLabels.getOrNull(i) ?: "Series ${i + 1}")
+        }
+
+        // Preserve existing points by padding or trimming yValues
+        val updated = dataPoints.map { point ->
+            val adjustedYs = List(safeCount) { i -> point.yValues.getOrElse(i) { 0.0 } }
+            point.copy(yValues = adjustedYs)
         }
         dataPoints.clear()
+        dataPoints.addAll(updated)
     }
 
     fun addDataPoint(x: Double, ys: List<Double>) {
