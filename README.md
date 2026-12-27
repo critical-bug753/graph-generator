@@ -1,51 +1,62 @@
-# 📊 Graph Generator
+# Graph Generator
 **A Scientific Grapher Suite by Critical Bug**
 
-`Graph Generator` is a native Android application built with **Kotlin** and **Jetpack Compose**.
-It offers four interactive scientific modules: multi-series engineering plotting, a curve-matching
-graphing game, a double-integration visualizer, and a camera-based OCR scanner that turns a
-photo of a numeric table into plotted points.
+`Graph Generator` is a native Android application built with **Kotlin** and **Jetpack Compose** (Material 3).
+It provides four interactive scientific modules: multi-series engineering plotting, a curve-matching
+graphing game, a double-integration visualizer, and a camera/photo OCR scanner that turns numeric
+tables directly into plotted points.
 
-## ✨ Features
+## Features
 
 * **Engineering Multi-Plot** — plot up to 5 Y-series on MPAndroidChart, configure axis titles and
-  series labels, edit a live data table, and export an A4 PDF (chart + paginated data table).
-* **Scientific Graphing Game** — match a hidden target curve by typing an equation
-  (`exp4j`). 7 engineering-relevant levels (sin, cosine, parabola, damped oscillator,
-  Lorentzian response, diode exponential, wave interference).
-* **Advanced Scoring & Feedback** — Root-Mean-Square accuracy scoring with a dynamic red→green
-  curve color, a "draws itself" path phase animation on submit, and a pulsing dashed ghost target.
-* **Custom Math Keypad** — responsive Material 3 grid for mathematical input (digits, operators,
-  trig/log/exp, π & e constants) with backspace/clear to prevent invalid syntax.
-* **Haptic Feedback** — long-press haptics trigger the instant an equation crosses the 90%
-  auto-progression threshold.
-* **Asynchronous Math** — equation parsing, coordinate sampling, and scoring run on
-  `Dispatchers.Default` so the main thread never stutters.
-* **Double Integration Visualizer** — define a 2D region (outer limits + inner loci + integrand),
-  compute a double integral via composite Simpson's rule, and watch an animated scanning strip
-  sweep the shaded region on a custom Compose canvas.
-* **Scan Graph Data (OCR)** — CameraX preview + ML Kit text recognition + `TableParser` turns a
-  photo of two-column numeric data into `(x, y)` points, shown as a table and plotted live.
-* **PDF Reports** — export game performance and engineering reports as printable PDFs with an
-  overlapping curve snapshot.
-* **Material 3** — light/dark dynamic theme with a full palette.
+  series labels (preserving existing data), edit or delete points inline, overlay an ordinary
+  least-squares **linear regression trendline** ($y = mx + b$, $R^2$), **save/load named datasets**
+  locally, **import/share CSV** files via `FileProvider`, and export paginated A4 **PDF reports**.
+* **Scan Graph Data (OCR)** — live CameraX preview (with **Freeze/Resume** frame) + **Photo Picker**
+  import powered by ML Kit Text Recognition and `TableParser` (row-aligned `NaN`-safe pairing,
+  handwriting fragment fusion, 3-frame stabilizer). Review/edit scanned points and send them
+  straight into **Multi-Plot**.
+* **Double Integration Visualizer** — define a 2D region (`a, b, g1(x), g2(x), f(x, y)`), pick from
+  quick presets (`sin(x)`, `Triangle`, `Parabola`, `Semicircle`), switch between **Simpson's 1/3**,
+  **Trapezoidal**, and **Midpoint** rules with configurable grid resolution (`n = 20..120`), and
+  watch an animated scanning strip sweep the shaded region on a Compose `Canvas`.
+* **Scientific Graphing Game** — match hidden target curves across 7 engineering levels using
+  `exp4j` (`sin`, `cos`, `tan`, `sec`, `csc`, `cot`, `log`, `exp`, `sqrt`, `abs`, `pi`, `e`),
+  a 5-column custom math keypad with `x` variable key, **level selector**, **hints**, persistent
+  **high scores**, RMS accuracy scoring, pulsing dashed target curve, haptics, a **Match Achieved!**
+  dialog, and printable PDF reports.
+* **Nocturnal Glass & Light Precision Themes** — persistent dark/light toggle synced to system
+  status and navigation bar icon contrast.
 
-## 🛠 Tech Stack
-* **Language:** Kotlin (JVM target 11)
-* **UI Framework:** Jetpack Compose (Material 3)
-* **Graphing:** MPAndroidChart (View interop) + custom Compose `Canvas` (Bézier smoothing)
-* **Math Engine:** exp4j (with custom `sec`/`csc`/`cot`)
-* **OCR:** ML Kit Text Recognition + CameraX
-* **Build:** Gradle (Kotlin DSL), Android Gradle plugin 8.8.0
+## Tech Stack
+* **Language:** Kotlin 2.0 (JVM target 11)
+* **UI:** Jetpack Compose (Material 3, Navigation Compose)
+* **Charts:** MPAndroidChart + custom Compose `Canvas` (Bézier smoothing)
+* **Math:** `exp4j` (with custom `sec`/`csc`/`cot`)
+* **OCR:** ML Kit Text Recognition + CameraX 1.4.1
+* **Build:** Gradle (Kotlin DSL), AGP 8.8.0, R8 minification & resource shrinking for release (`v2.0`)
 
-## 🧪 Testing
-* Unit tests cover the Simpson double-integral engine, `exp4j` expression sampling, RMS scoring,
-  and handwriting correction in `TableParser`.
+## Testing
+Unit tests under `app/src/test/`:
+* `MathEngineTest` — expression sampling, custom trig functions, RMS scoring (including negative-only ranges)
+* `DoubleIntegrationViewModelTest` — Simpson's 1/3, Trapezoidal, Midpoint rules, error & negative-range auto-scaling
+* `TableParserTest` — row-aligned `NaN` handling, Unicode dash/comma normalization, numeric gating, `Stabilizer`
+* `EngineeringAnalyticsTest` — linear regression (`slope`, `intercept`, `R²`) and CSV round-trip parsing
+* `ExampleUnitTest` — baseline test
 
-## 🚀 Getting Started
+## Architecture
+* `MainActivity.kt` — entry point, persisted theme toggle, edge-to-edge bar contrast, navigation, splash
+* `MainMenuScreen.kt` — Bento grid menu cards
+* `EngineeringPlotScreen.kt` / `EngineeringViewModel.kt` / `EngineeringAnalytics.kt` / `DatasetStore.kt`
+* `DoubleIntegrationScreen.kt` / `DoubleIntegrationViewModel.kt`
+* `ScienceGameScreen.kt` / `GameViewModel.kt` / `GameCanvas.kt` / `GameReportExporter.kt`
+* `ScanScreen.kt` / `TableParser.kt`
+* `MathEngine.kt` / `GraphView.kt` / `Theme.kt` / `ThemeIcons.kt` / `DataPoint.kt`
+
+## Getting Started
 1. Clone this repository.
-2. Open in **Android Studio** (Hedgehog/ Iguana+).
-3. Sync Gradle and run on an emulator or physical device (camera permission requested at runtime).
+2. Open in **Android Studio**.
+3. Sync Gradle and run on a device or emulator (camera permission requested at runtime).
 
 ---
 Developed by **Critical Bug**

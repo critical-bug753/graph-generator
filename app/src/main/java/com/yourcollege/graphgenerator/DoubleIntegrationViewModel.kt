@@ -310,16 +310,4 @@ class DoubleIntegrationViewModel : ViewModel() {
             null
         }
     }
-
-    fun getCurveType(expr: String): String {
-        val e = expr.lowercase()
-        return when {
-            e.contains("sqrt") && e.contains("x^2") -> "Circle Segment"
-            e.contains("x^2") -> "Parabola"
-            e.contains("sin") || e.contains("cos") || e.contains("tan") -> "Trig Curve"
-            !e.contains("^") && e.contains("x") -> "Linear"
-            !e.contains("x") -> "Constant"
-            else -> "Curve"
-        }
-    }
 }
