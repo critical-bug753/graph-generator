@@ -9,12 +9,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -75,6 +77,7 @@ fun ScienceGameScreen(navController: NavController, viewModel: GameViewModel = v
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
+        viewModel.attachPrefs(context)
         viewModel.onLevelUp = {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
@@ -99,13 +102,19 @@ fun ScienceGameScreen(navController: NavController, viewModel: GameViewModel = v
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0),
                 title = {
                     Column {
                         Text("Graph Match")
+                        val best = viewModel.highScores[viewModel.level]
                         Text(
-                            "Lvl ${viewModel.level} · ${viewModel.levelName}",
+                            buildString {
+                                append("Lvl ${viewModel.level} · ${viewModel.levelName}")
+                                if (best != null && best > 0) append(" · Best $best%")
+                            },
                             fontSize = 12.sp,
                             color = NocturnalGlass.onSurfaceVariant
                         )
@@ -168,26 +177,57 @@ fun ScienceGameScreen(navController: NavController, viewModel: GameViewModel = v
                     .height(260.dp)
             )
 
-            // Level progress indicators
+            // Level selector dots
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center
+                    .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                (1..7).forEach { index ->
+                (1..GameViewModel.MAX_LEVEL).forEach { index ->
+                    val isCurrent = index == viewModel.level
+                    val cleared = (viewModel.highScores[index] ?: 0) >= GameViewModel.LEVEL_UP_THRESHOLD
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .padding(horizontal = 4.dp)
+                            .size(if (isCurrent) 24.dp else 18.dp)
                             .background(
-                                if (index <= viewModel.level) NocturnalGlass.primary else NocturnalGlass.surfaceVariant,
-                                RoundedCornerShape(4.dp)
+                                when {
+                                    isCurrent -> NocturnalGlass.primary
+                                    cleared -> NocturnalGlass.secondary.copy(alpha = 0.8f)
+                                    else -> NocturnalGlass.surfaceVariant
+                                },
+                                RoundedCornerShape(12.dp)
                             )
-                    )
-                    if (index < 7) {
-                        Spacer(Modifier.width(4.dp))
+                            .clickable { viewModel.selectLevel(index) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "$index",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                isCurrent -> NocturnalGlass.onPrimary
+                                cleared -> NocturnalGlass.onSecondary
+                                else -> NocturnalGlass.onSurfaceVariant
+                            }
+                        )
                     }
                 }
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { viewModel.showHint = !viewModel.showHint }) {
+                    Text(if (viewModel.showHint) "Hide Hint" else "Hint", fontSize = 12.sp)
+                }
+            }
+
+            if (viewModel.showHint && viewModel.currentHint.isNotBlank()) {
+                Text(
+                    text = "Hint: ${viewModel.currentHint}",
+                    fontSize = 12.sp,
+                    color = NocturnalGlass.secondary,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp)
+                )
             }
 
             // Accuracy progress
@@ -336,23 +376,25 @@ private fun MathKeypad(modifier: Modifier = Modifier, onKey: (String) -> Unit) {
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(5),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         userScrollEnabled = false,
-        modifier = modifier.height(330.dp),
-        contentPadding = PaddingValues(4.dp)
+        modifier = modifier.height(295.dp),
+        contentPadding = PaddingValues(2.dp)
     ) {
         items(
             items = buttons,
             key = { it.label + it.span.toString() },
             span = { GridItemSpan(it.span) }
         ) { btn ->
+            val keyPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
             when {
                 btn.label == "=" -> Button(
                     onClick = { onKey("=") },
+                    contentPadding = keyPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(44.dp)
                         .background(
                             NocturnalGlass.primary,
                             RoundedCornerShape(12.dp)
@@ -362,12 +404,13 @@ private fun MathKeypad(modifier: Modifier = Modifier, onKey: (String) -> Unit) {
                         contentColor = NocturnalGlass.onPrimary
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                ) { Text("=") }
+                ) { Text("=", maxLines = 1, softWrap = false) }
                 btn.label == "C" -> Button(
                     onClick = { onKey("C") },
+                    contentPadding = keyPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(44.dp)
                         .background(
                             NocturnalGlass.error.copy(alpha = 0.1f),
                             RoundedCornerShape(12.dp)
@@ -382,12 +425,13 @@ private fun MathKeypad(modifier: Modifier = Modifier, onKey: (String) -> Unit) {
                         contentColor = NocturnalGlass.error
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                ) { Text("C") }
+                ) { Text("C", maxLines = 1, softWrap = false) }
                 btn.label == "⌫" -> Button(
                     onClick = { onKey("⌫") },
+                    contentPadding = keyPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(44.dp)
                         .background(
                             NocturnalGlass.surfaceVariant.copy(alpha = 0.5f),
                             RoundedCornerShape(12.dp)
@@ -402,12 +446,13 @@ private fun MathKeypad(modifier: Modifier = Modifier, onKey: (String) -> Unit) {
                         contentColor = NocturnalGlass.onSurfaceVariant
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                ) { Text("⌫") }
+                ) { Text("⌫", maxLines = 1, softWrap = false) }
                 btn.label in listOf("sin(", "cos(", "tan(", "log(", "sqrt(", "abs(", "exp(") -> Button(
                     onClick = { onKey(btn.label) },
+                    contentPadding = keyPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(44.dp)
                         .background(
                             NocturnalGlass.primary.copy(alpha = 0.1f),
                             RoundedCornerShape(12.dp)
@@ -417,12 +462,13 @@ private fun MathKeypad(modifier: Modifier = Modifier, onKey: (String) -> Unit) {
                         contentColor = NocturnalGlass.primary
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                ) { Text(btn.label) }
+                ) { Text(btn.label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                 btn.label in listOf("π", "e") -> Button(
                     onClick = { onKey(btn.label) },
+                    contentPadding = keyPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(44.dp)
                         .background(
                             NocturnalGlass.tertiary.copy(alpha = 0.1f),
                             RoundedCornerShape(12.dp)
@@ -432,12 +478,13 @@ private fun MathKeypad(modifier: Modifier = Modifier, onKey: (String) -> Unit) {
                         contentColor = NocturnalGlass.tertiary
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                ) { Text(btn.label) }
+                ) { Text(btn.label, maxLines = 1, softWrap = false) }
                 else -> Button(
                     onClick = { onKey(btn.label) },
+                    contentPadding = keyPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(44.dp)
                         .background(
                             NocturnalGlass.surfaceVariant.copy(alpha = 0.4f),
                             RoundedCornerShape(12.dp)
@@ -452,7 +499,7 @@ private fun MathKeypad(modifier: Modifier = Modifier, onKey: (String) -> Unit) {
                         contentColor = NocturnalGlass.onSurface
                     ),
                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                ) { Text(btn.label) }
+                ) { Text(btn.label, maxLines = 1, softWrap = false) }
             }
         }
     }

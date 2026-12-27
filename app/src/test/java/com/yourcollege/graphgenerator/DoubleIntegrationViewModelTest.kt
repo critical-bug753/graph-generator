@@ -67,4 +67,17 @@ class DoubleIntegrationViewModelTest {
         assertEquals(4.0, vm.result, 0.02)
         assertTrue("yMax should stay negative, got ${vm.plotBounds.yMax}", vm.plotBounds.yMax < 0f)
     }
+
+    @Test
+    fun trapezoidalAndMidpointMatchIntegral() {
+        val vm = DoubleIntegrationViewModel()
+        vm.applyPreset(DoubleIntegrationViewModel.PRESETS.first(), async = false) // sin(x) on [0, pi/2] -> 1.0
+        assertEquals(1.0, vm.result, 0.01)
+
+        vm.selectMethod(QuadratureMethod.TRAPEZOIDAL, async = false)
+        assertEquals(1.0, vm.result, 0.01)
+
+        vm.selectMethod(QuadratureMethod.MIDPOINT, async = false)
+        assertEquals(1.0, vm.result, 0.01)
+    }
 }

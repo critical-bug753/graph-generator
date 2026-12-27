@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,9 +33,17 @@ import net.objecthunter.exp4j.ExpressionBuilder
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DoubleIntegrationScreen(navController: NavController, viewModel: DoubleIntegrationViewModel = viewModel()) {
+    LaunchedEffect(Unit) {
+        if (viewModel.boundaryCurves.isEmpty() && !viewModel.isCalculating) {
+            viewModel.calculateAsync()
+        }
+    }
+
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0),
                 title = { Text("Double Integration Visualizer") },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -189,14 +198,71 @@ fun DoubleIntegrationScreen(navController: NavController, viewModel: DoubleInteg
 
             Spacer(Modifier.height(16.dp))
 
-            AssistChip(
-                onClick = { },
-                label = { Text("Method: Composite Simpson's 1/3 (n = 100)") },
-                colors = AssistChipDefaults.assistChipColors(
-                    containerColor = NocturnalGlass.primaryContainer.copy(alpha = 0.4f),
-                    labelColor = NocturnalGlass.onSurface
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DoubleIntegrationViewModel.PRESETS.forEach { preset ->
+                    AssistChip(
+                        onClick = { viewModel.applyPreset(preset) },
+                        label = { Text(preset.name) },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = NocturnalGlass.surfaceContainerLow.copy(alpha = 0.6f),
+                            labelColor = NocturnalGlass.onSurface
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                QuadratureMethod.entries.forEach { m ->
+                    FilterChip(
+                        selected = viewModel.method == m,
+                        onClick = { viewModel.selectMethod(m) },
+                        label = { Text(m.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = NocturnalGlass.primaryContainer,
+                            selectedLabelColor = NocturnalGlass.onPrimaryContainer,
+                            containerColor = NocturnalGlass.surfaceContainerLow.copy(alpha = 0.5f),
+                            labelColor = NocturnalGlass.onSurfaceVariant
+                        )
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Grid n = ${viewModel.subdivisions}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NocturnalGlass.onSurfaceVariant,
+                    modifier = Modifier.width(84.dp)
                 )
-            )
+                Slider(
+                    value = viewModel.subdivisions.toFloat(),
+                    onValueChange = { viewModel.subdivisions = (it.toInt() / 2) * 2 },
+                    onValueChangeFinished = { viewModel.calculateAsync() },
+                    valueRange = 20f..120f,
+                    steps = 4,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = NocturnalGlass.primary,
+                        activeTrackColor = NocturnalGlass.primary,
+                        inactiveTrackColor = NocturnalGlass.surfaceVariant
+                    )
+                )
+            }
 
             Spacer(Modifier.height(16.dp))
 
@@ -224,6 +290,8 @@ fun DoubleIntegrationScreen(navController: NavController, viewModel: DoubleInteg
                     Spacer(Modifier.height(4.dp))
                     HorizontalDivider(color = NocturnalGlass.outlineVariant.copy(alpha = 0.3f), thickness = 1.dp)
                     Spacer(Modifier.height(4.dp))
+                    Text("Method: ${viewModel.method.label}", color = NocturnalGlass.onSurfaceVariant, fontSize = 11.sp)
+                    Text("Grid n: ${viewModel.subdivisions}", color = NocturnalGlass.onSurfaceVariant, fontSize = 11.sp)
                     Text(
                         "Vol ≈ ${if (viewModel.result.isNaN()) "Error" else "%.3f".format(viewModel.result)}",
                         fontWeight = FontWeight.Bold,

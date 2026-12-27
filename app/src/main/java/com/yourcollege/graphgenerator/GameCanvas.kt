@@ -68,7 +68,7 @@ fun GameCanvas(
         val yTotalSpan = ySpan + 2 * yPad
 
         val padLeft = 72f
-        val padRight = 16f
+        val padRight = 32f
         val padTop = 16f
         val padBottom = 48f
         val plotW = size.width - padLeft - padRight
@@ -157,12 +157,17 @@ fun GameCanvas(
             nativeCanvas.drawText("yours", mid.x + 8f, mid.y - 8f, labelPaint)
         }
 
-        // X-axis tick labels
+        // X-axis tick labels (align edges so first/last labels never clip)
         for (i in 0..gridSteps step 2) {
             val xv = xMin + xRange * i / gridSteps
+            tickPaint.textAlign = when (i) {
+                0 -> android.graphics.Paint.Align.LEFT
+                gridSteps -> android.graphics.Paint.Align.RIGHT
+                else -> android.graphics.Paint.Align.CENTER
+            }
             nativeCanvas.drawText(
                 formatTick(xv),
-                padLeft + (plotW / gridSteps) * i - 16f,
+                padLeft + (plotW / gridSteps) * i,
                 padTop + plotH + 32f,
                 tickPaint
             )

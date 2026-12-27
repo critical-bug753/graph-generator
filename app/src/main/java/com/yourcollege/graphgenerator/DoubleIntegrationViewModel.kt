@@ -23,12 +23,30 @@ data class BoundaryCurve(
     val labelPos: Offset = Offset.Zero
 )
 
+enum class QuadratureMethod(val label: String) {
+    SIMPSON("Simpson's 1/3"),
+    TRAPEZOIDAL("Trapezoidal"),
+    MIDPOINT("Midpoint")
+}
+
+data class IntegrationPreset(
+    val name: String,
+    val a: String,
+    val b: String,
+    val g1: String,
+    val g2: String,
+    val integrand: String
+)
+
 class DoubleIntegrationViewModel : ViewModel() {
     var outerMin by mutableStateOf("0")
     var outerMax by mutableStateOf("pi/2")
     var innerLower by mutableStateOf("0")
     var innerUpper by mutableStateOf("sin(x)")
     var integrand by mutableStateOf("1")
+
+    var method by mutableStateOf(QuadratureMethod.SIMPSON)
+    var subdivisions by mutableStateOf(100)
 
     var result by mutableStateOf(0.0)
     var isVerticalStrip by mutableStateOf(true)
@@ -41,6 +59,29 @@ class DoubleIntegrationViewModel : ViewModel() {
     private var calcJob: Job? = null
 
     data class RectBounds(val xMin: Float, val xMax: Float, val yMin: Float, val yMax: Float)
+
+    companion object {
+        val PRESETS = listOf(
+            IntegrationPreset("sin(x)", "0", "pi/2", "0", "sin(x)", "1"),
+            IntegrationPreset("Triangle", "0", "1", "0", "x", "1"),
+            IntegrationPreset("Parabola", "-1", "1", "x^2", "1", "x^2+y"),
+            IntegrationPreset("Semicircle", "-1", "1", "0", "sqrt(1-x^2)", "1")
+        )
+    }
+
+    fun applyPreset(preset: IntegrationPreset, async: Boolean = true) {
+        outerMin = preset.a
+        outerMax = preset.b
+        innerLower = preset.g1
+        innerUpper = preset.g2
+        integrand = preset.integrand
+        if (async) calculateAsync() else calculate()
+    }
+
+    fun selectMethod(newMethod: QuadratureMethod, async: Boolean = true) {
+        method = newMethod
+        if (async) calculateAsync() else calculate()
+    }
 
     // Custom functions for exp4j to support full trig suite (shared via MathEngine)
     private val customFunctions = MathEngine.customFunctions
@@ -58,11 +99,13 @@ class DoubleIntegrationViewModel : ViewModel() {
         val g1Str = innerLower
         val g2Str = innerUpper
         val fStr = integrand
+        val m = method
+        val n = ensureEven(subdivisions)
 
         calcJob?.cancel()
         isCalculating = true
         calcJob = viewModelScope.launch(Dispatchers.Default) {
-            val out = runCalculation(aStr, bStr, g1Str, g2Str, fStr)
+            val out = runCalculation(aStr, bStr, g1Str, g2Str, fStr, m, n)
             withContext(Dispatchers.Main) {
                 applyOutput(out)
                 isCalculating = false
@@ -71,8 +114,13 @@ class DoubleIntegrationViewModel : ViewModel() {
     }
 
     fun calculate() {
-        val out = runCalculation(outerMin, outerMax, innerLower, innerUpper, integrand)
+        val out = runCalculation(outerMin, outerMax, innerLower, innerUpper, integrand, method, ensureEven(subdivisions))
         applyOutput(out)
+    }
+
+    private fun ensureEven(n: Int): Int {
+        val clamped = n.coerceIn(10, 200)
+        return if (clamped % 2 == 0) clamped else clamped + 1
     }
 
     private fun applyOutput(out: CalculationOutput) {
@@ -92,7 +140,9 @@ class DoubleIntegrationViewModel : ViewModel() {
         bStr: String,
         g1Str: String,
         g2Str: String,
-        fStr: String
+        fStr: String,
+        quadMethod: QuadratureMethod,
+        n: Int
     ): CalculationOutput {
         val a = parseMath(aStr) ?: 0.0
         val b = parseMath(bStr) ?: 1.0
@@ -154,7 +204,7 @@ class DoubleIntegrationViewModel : ViewModel() {
                 maxValY + paddingY
             )
 
-            val value = computeIntegralValue(a, b, g1Str, g2Str, fStr)
+            val value = computeIntegralValue(a, b, g1Str, g2Str, fStr, quadMethod, n)
             CalculationOutput(curves = curves, bounds = bounds, value = value)
         } catch (e: Exception) {
             CalculationOutput(errorMessage = "Math Error: ${e.message}")
@@ -166,40 +216,88 @@ class DoubleIntegrationViewModel : ViewModel() {
         b: Double,
         g1Str: String,
         g2Str: String,
-        fStr: String
+        fStr: String,
+        quadMethod: QuadratureMethod,
+        n: Int
     ): Double {
         return try {
             val f = ExpressionBuilder(fStr).variables("x", "y").functions(customFunctions).build()
             val g1 = ExpressionBuilder(g1Str).variable("x").functions(customFunctions).build()
             val g2 = ExpressionBuilder(g2Str).variable("x").functions(customFunctions).build()
 
-            val n = 100
             val hx = (b - a) / n
-            var totalSum = 0.0
+            when (quadMethod) {
+                QuadratureMethod.SIMPSON -> {
+                    var totalSum = 0.0
+                    for (i in 0..n) {
+                        val x = a + i * hx
+                        val weightX = if (i == 0 || i == n) 1.0 else if (i % 2 == 1) 4.0 else 2.0
 
-            for (i in 0..n) {
-                val x = a + i * hx
-                val weightX = if (i == 0 || i == n) 1 else if (i % 2 == 1) 4 else 2
+                        g1.setVariable("x", x)
+                        g2.setVariable("x", x)
+                        val yStart = g1.evaluate()
+                        val yEnd = g2.evaluate()
 
-                g1.setVariable("x", x)
-                g2.setVariable("x", x)
-                val yStart = g1.evaluate()
-                val yEnd = g2.evaluate()
-
-                val hy = (yEnd - yStart) / n
-                var innerSum = 0.0
-
-                for (j in 0..n) {
-                    val y = yStart + j * hy
-                    val weightY = if (j == 0 || j == n) 1 else if (j % 2 == 1) 4 else 2
-
-                    f.setVariable("x", x)
-                    f.setVariable("y", y)
-                    innerSum += weightY * f.evaluate()
+                        val hy = (yEnd - yStart) / n
+                        var innerSum = 0.0
+                        for (j in 0..n) {
+                            val y = yStart + j * hy
+                            val weightY = if (j == 0 || j == n) 1.0 else if (j % 2 == 1) 4.0 else 2.0
+                            f.setVariable("x", x)
+                            f.setVariable("y", y)
+                            innerSum += weightY * f.evaluate()
+                        }
+                        totalSum += weightX * (hy / 3.0) * innerSum
+                    }
+                    (hx / 3.0) * totalSum
                 }
-                totalSum += weightX * (hy / 3.0) * innerSum
+                QuadratureMethod.TRAPEZOIDAL -> {
+                    var totalSum = 0.0
+                    for (i in 0..n) {
+                        val x = a + i * hx
+                        val weightX = if (i == 0 || i == n) 0.5 else 1.0
+
+                        g1.setVariable("x", x)
+                        g2.setVariable("x", x)
+                        val yStart = g1.evaluate()
+                        val yEnd = g2.evaluate()
+
+                        val hy = (yEnd - yStart) / n
+                        var innerSum = 0.0
+                        for (j in 0..n) {
+                            val y = yStart + j * hy
+                            val weightY = if (j == 0 || j == n) 0.5 else 1.0
+                            f.setVariable("x", x)
+                            f.setVariable("y", y)
+                            innerSum += weightY * f.evaluate()
+                        }
+                        totalSum += weightX * hy * innerSum
+                    }
+                    hx * totalSum
+                }
+                QuadratureMethod.MIDPOINT -> {
+                    var totalSum = 0.0
+                    for (i in 0 until n) {
+                        val x = a + (i + 0.5) * hx
+
+                        g1.setVariable("x", x)
+                        g2.setVariable("x", x)
+                        val yStart = g1.evaluate()
+                        val yEnd = g2.evaluate()
+
+                        val hy = (yEnd - yStart) / n
+                        var innerSum = 0.0
+                        for (j in 0 until n) {
+                            val y = yStart + (j + 0.5) * hy
+                            f.setVariable("x", x)
+                            f.setVariable("y", y)
+                            innerSum += f.evaluate()
+                        }
+                        totalSum += hy * innerSum
+                    }
+                    hx * totalSum
+                }
             }
-            (hx / 3.0) * totalSum
         } catch (e: Exception) {
             Double.NaN
         }

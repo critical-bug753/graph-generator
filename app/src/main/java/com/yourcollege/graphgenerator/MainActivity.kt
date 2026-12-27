@@ -1,6 +1,8 @@
 package com.yourcollege.graphgenerator
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -15,12 +17,15 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,12 +51,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
@@ -65,9 +74,10 @@ import com.github.mikephil.charting.data.LineDataSet
 import com.github.mikephil.charting.interfaces.datasets.ILineDataSet
 import com.github.mikephil.charting.utils.ColorTemplate
 import kotlinx.coroutines.delay
-import kotlin.math.max
+import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import kotlin.math.max
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +85,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             var isDark by rememberSaveable { mutableStateOf(true) }
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val window = (view.context as Activity).window
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = !isDark
+                    controller.isAppearanceLightNavigationBars = !isDark
+                }
+            }
             CompositionLocalProvider(
                 LocalThemeToggle provides (isDark to { isDark = !isDark })
             ) {
@@ -94,6 +113,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppNavigation() {
     val navController = rememberNavController()
+    val sharedEngineeringVm: EngineeringViewModel = viewModel()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomNav = currentRoute != "splash" && currentRoute != null
@@ -212,7 +232,7 @@ fun AppNavigation() {
                 MainMenuScreen(navController)
             }
             composable("engineering_plot") {
-                EngineeringPlotScreen(navController)
+                EngineeringPlotScreen(navController, sharedEngineeringVm)
             }
             composable("science_game") {
                 ScienceGameScreen(navController)
@@ -221,7 +241,7 @@ fun AppNavigation() {
                 DoubleIntegrationScreen(navController)
             }
             composable("scan_graph") {
-                ScanScreen(navController)
+                ScanScreen(navController, sharedEngineeringVm)
             }
         }
     }
@@ -490,6 +510,25 @@ fun EngineeringPlotScreen(navController: NavController, viewModel: EngineeringVi
     val yInputs = remember { mutableStateListOf<String>().apply { repeat(viewModel.numSeries) { add("") } } }
     var chartInstance by remember { mutableStateOf<LineChart?>(null) }
     var showConfig by remember { mutableStateOf(viewModel.dataPoints.isEmpty()) }
+    var editingPoint by remember { mutableStateOf<EngineeringDataPoint?>(null) }
+
+    val csvImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (text != null && viewModel.importCsv(text)) {
+                    showConfig = false
+                    Toast.makeText(context, "Imported ${viewModel.dataPoints.size} rows", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not parse CSV data", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "CSV import error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LaunchedEffect(viewModel.numSeries) {
         yInputs.clear()
@@ -497,8 +536,10 @@ fun EngineeringPlotScreen(navController: NavController, viewModel: EngineeringVi
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0),
                 title = { Text("Engineering Multi-Plot", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -561,7 +602,56 @@ fun EngineeringPlotScreen(navController: NavController, viewModel: EngineeringVi
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = viewModel.showTrendline,
+                    onClick = { viewModel.showTrendline = !viewModel.showTrendline },
+                    label = { Text("Linear Fit") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NocturnalGlass.secondaryContainer,
+                        selectedLabelColor = NocturnalGlass.onSecondaryContainer
+                    )
+                )
+                AssistChip(
+                    onClick = { csvImportLauncher.launch(arrayOf("text/*", "application/csv")) },
+                    label = { Text("Import CSV") }
+                )
+                AssistChip(
+                    onClick = {
+                        if (viewModel.dataPoints.isEmpty()) {
+                            Toast.makeText(context, "Add data points before exporting CSV", Toast.LENGTH_SHORT).show()
+                        } else {
+                            shareEngineeringCsv(context, viewModel)
+                        }
+                    },
+                    label = { Text("Share CSV") }
+                )
+                if (viewModel.dataPoints.isNotEmpty()) {
+                    AssistChip(
+                        onClick = { viewModel.clearAllPoints() },
+                        label = { Text("Clear") }
+                    )
+                }
+            }
+
+            viewModel.linearFit?.let { fit ->
+                Text(
+                    text = fit.formatEquation(),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = NocturnalGlass.secondary,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -641,11 +731,12 @@ fun EngineeringPlotScreen(navController: NavController, viewModel: EngineeringVi
                          }
                      }
                  }
-                 items(viewModel.dataPoints) { point ->
+                 items(viewModel.dataPoints, key = { it.id }) { point ->
                      Row(
                          modifier = Modifier
                              .fillMaxWidth()
                              .background(NocturnalGlass.surfaceContainerLowest.copy(alpha = 0.3f))
+                             .clickable { editingPoint = point }
                              .padding(4.dp),
                          verticalAlignment = Alignment.CenterVertically
                      ) {
@@ -653,8 +744,11 @@ fun EngineeringPlotScreen(navController: NavController, viewModel: EngineeringVi
                          point.yValues.forEach { y ->
                              Text("%.2f".format(y), modifier = Modifier.width(80.dp), textAlign = TextAlign.Center)
                          }
+                         IconButton(onClick = { editingPoint = point }) {
+                             Icon(Icons.Default.Edit, contentDescription = "Edit", tint = NocturnalGlass.primary)
+                         }
                          IconButton(onClick = { viewModel.removeDataPoint(point) }) {
-                             Icon(Icons.Default.Delete, contentDescription = null, tint = NocturnalGlass.error)
+                             Icon(Icons.Default.Delete, contentDescription = "Delete", tint = NocturnalGlass.error)
                          }
                      }
                      HorizontalDivider(color = NocturnalGlass.outlineVariant.copy(alpha = 0.3f))
@@ -747,6 +841,54 @@ fun EngineeringPlotScreen(navController: NavController, viewModel: EngineeringVi
                 }
             )
         }
+
+        editingPoint?.let { point ->
+            var editX by remember(point.id) { mutableStateOf(point.x.toString()) }
+            val editYs = remember(point.id) {
+                mutableStateListOf<String>().apply {
+                    repeat(viewModel.numSeries) { i -> add(point.yValues.getOrElse(i) { 0.0 }.toString()) }
+                }
+            }
+            AlertDialog(
+                onDismissRequest = { editingPoint = null },
+                title = { Text("Edit Data Point") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = editX,
+                            onValueChange = { editX = it },
+                            label = { Text("X (${viewModel.xAxisTitle})") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true
+                        )
+                        editYs.indices.forEach { i ->
+                            OutlinedTextField(
+                                value = editYs[i],
+                                onValueChange = { editYs[i] = it },
+                                label = { Text(viewModel.seriesLabels.getOrElse(i) { "Series ${i + 1}" }) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        val nx = editX.toDoubleOrNull()
+                        if (nx != null) {
+                            viewModel.updateDataPoint(point.id, nx, editYs.map { it.toDoubleOrNull() ?: 0.0 })
+                        }
+                        editingPoint = null
+                    }) { Text("Save") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingPoint = null }) { Text("Cancel") }
+                }
+            )
+        }
     }
 }
 
@@ -809,11 +951,49 @@ fun EngineeringGraphView(
                 }
                 dataSets.add(dataSet)
             }
+            viewModel.linearFit?.let { fit ->
+                val minX = dataPoints.minOf { it.x }
+                val maxX = dataPoints.maxOf { it.x }
+                val trendEntries = listOf(
+                    Entry(minX.toFloat(), fit.predict(minX).toFloat()),
+                    Entry(maxX.toFloat(), fit.predict(maxX).toFloat())
+                )
+                val trendColor = android.graphics.Color.parseColor("#4FDBC8")
+                val trendSet = LineDataSet(trendEntries, "Linear Fit (R²=${"%.3f".format(fit.rSquared)})").apply {
+                    color = trendColor
+                    setDrawCircles(false)
+                    lineWidth = 2f
+                    enableDashedLine(12f, 8f, 0f)
+                    setDrawValues(false)
+                }
+                dataSets.add(trendSet)
+            }
             chart.data = LineData(dataSets)
             chart.notifyDataSetChanged()
             chart.invalidate()
         }
     )
+}
+
+fun shareEngineeringCsv(context: Context, viewModel: EngineeringViewModel) {
+    try {
+        val csvFile = File(context.cacheDir, "engineering_data.csv")
+        csvFile.writeText(viewModel.exportCsv())
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            csvFile
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Graph Generator Data (${viewModel.xAxisTitle} vs ${viewModel.yAxisTitle})")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Share CSV Data"))
+    } catch (e: Exception) {
+        Toast.makeText(context, "CSV export failed: ${e.message}", Toast.LENGTH_SHORT).show()
+    }
 }
 
 fun exportEngineeringPdf(context: Context, chart: LineChart, viewModel: EngineeringViewModel) {

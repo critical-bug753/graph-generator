@@ -13,6 +13,16 @@ class EngineeringViewModel : ViewModel() {
     var numSeries by mutableStateOf(1)
     val seriesLabels = mutableStateListOf<String>("Series 1")
     val dataPoints = mutableStateListOf<EngineeringDataPoint>()
+    var showTrendline by mutableStateOf(false)
+
+    val linearFit: EngineeringAnalytics.LinearFit?
+        get() = if (showTrendline) {
+            EngineeringAnalytics.linearRegression(
+                dataPoints.map { it.x to it.yValues.getOrElse(0) { 0.0 } }
+            )
+        } else {
+            null
+        }
 
     fun configureSeries(count: Int) {
         val safeCount = count.coerceIn(1, 5)
@@ -39,10 +49,49 @@ class EngineeringViewModel : ViewModel() {
         dataPoints.sortBy { it.x }
     }
 
+    fun updateDataPoint(id: String, x: Double, ys: List<Double>) {
+        val idx = dataPoints.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            dataPoints[idx] = EngineeringDataPoint(id = id, x = x, yValues = ys)
+            dataPoints.sortBy { it.x }
+        }
+    }
+
     fun removeDataPoint(point: EngineeringDataPoint) {
         dataPoints.remove(point)
     }
-    
+
+    fun clearAllPoints() {
+        dataPoints.clear()
+    }
+
+    fun replaceWithScannedData(
+        xTitle: String,
+        labels: List<String>,
+        points: List<EngineeringDataPoint>
+    ) {
+        val count = labels.size.coerceIn(1, 5)
+        xAxisTitle = xTitle.ifBlank { "X Axis" }
+        numSeries = count
+        seriesLabels.clear()
+        for (i in 0 until count) {
+            seriesLabels.add(labels.getOrNull(i)?.ifBlank { "Series ${i + 1}" } ?: "Series ${i + 1}")
+        }
+        dataPoints.clear()
+        dataPoints.addAll(points.sortedBy { it.x }.map { p ->
+            p.copy(yValues = List(count) { i -> p.yValues.getOrElse(i) { 0.0 } })
+        })
+    }
+
+    fun importCsv(csv: String): Boolean {
+        val parsed = EngineeringAnalytics.parseCsv(csv) ?: return false
+        replaceWithScannedData(parsed.xAxisTitle, parsed.seriesLabels, parsed.dataPoints)
+        return true
+    }
+
+    fun exportCsv(): String =
+        EngineeringAnalytics.toCsv(xAxisTitle, seriesLabels.toList(), dataPoints.toList())
+
     fun updateSeriesLabel(index: Int, label: String) {
         if (index in seriesLabels.indices) {
             seriesLabels[index] = label
