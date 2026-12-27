@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -260,20 +259,13 @@ fun ScienceGameScreen(
                         cleared -> cs.onSecondaryContainer
                         else -> cs.onSurfaceVariant
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .then(
-                                if (isCurrent) {
-                                    Modifier
-                                        .shadow(8.dp, CircleShape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
-                                        .background(cs.primary, CircleShape)
-                                } else {
-                                    Modifier.liquidGlass(shape = CircleShape, fillColor = fill, shadowElevation = 2.dp)
-                                }
-                            )
-                            .clickable { viewModel.selectLevel(idx) },
-                        contentAlignment = Alignment.Center
+                    GlassPressSurface(
+                        onClick = { viewModel.selectLevel(idx) },
+                        shape = CircleShape,
+                        fillColor = fill,
+                        solidAccent = isCurrent,
+                        shadowElevation = if (isCurrent) 8.dp else 2.dp,
+                        modifier = Modifier.size(28.dp)
                     ) {
                         Text(
                             text = "$idx",
@@ -285,16 +277,18 @@ fun ScienceGameScreen(
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .liquidGlass(shape = CircleShape, shadowElevation = 3.dp)
-                    .clickable { viewModel.showHint = !viewModel.showHint }
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            GlassPressSurface(
+                onClick = { viewModel.showHint = !viewModel.showHint },
+                shape = CircleShape,
+                fillColor = lc.glassFill,
+                shadowElevation = 3.dp,
+                modifier = Modifier.height(28.dp)
             ) {
                 Text(
                     text = if (viewModel.showHint) "Hide" else "Hint",
                     style = MaterialTheme.typography.labelSmall,
-                    color = cs.primary
+                    color = cs.primary,
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
             }
         }
@@ -337,11 +331,12 @@ fun ScienceGameScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clickable { viewModel.backspace() },
-                contentAlignment = Alignment.Center
+            GlassPressSurface(
+                onClick = { viewModel.backspace() },
+                shape = CircleShape,
+                fillColor = Color.Transparent,
+                shadowElevation = 0.dp,
+                modifier = Modifier.size(34.dp)
             ) {
                 Icon(
                     imageVector = ThemeIcons.Backspace,
@@ -379,29 +374,26 @@ fun ScienceGameScreen(
                             KeyRole.DIGIT -> cs.onSurface
                         }
                         val shape = if (key.role == KeyRole.EVAL) CircleShape else RoundedCornerShape(14.dp)
-                        Box(
+                        GlassPressSurface(
+                            onClick = {
+                                when (key.label) {
+                                    "C" -> viewModel.clearEquation()
+                                    "=" -> viewModel.evaluateUserEquation()
+                                    "π" -> viewModel.appendToEquation("pi")
+                                    "e" -> viewModel.appendToEquation("e")
+                                    else -> viewModel.appendToEquation(key.label)
+                                }
+                            },
+                            shape = shape,
+                            fillColor = bg,
+                            solidAccent = key.role == KeyRole.EVAL,
+                            shadowElevation = if (key.role == KeyRole.EVAL) 10.dp else 4.dp,
+                            blurRadius = 10.dp,
+                            refractionHeight = 12.dp,
+                            refractionAmount = 22.dp,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(42.dp)
-                                .then(
-                                    if (key.role == KeyRole.EVAL) {
-                                        Modifier
-                                            .shadow(10.dp, shape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
-                                            .background(bg, shape)
-                                    } else {
-                                        Modifier.liquidGlass(shape = shape, fillColor = bg, shadowElevation = 3.dp)
-                                    }
-                                )
-                                .clickable {
-                                    when (key.label) {
-                                        "C" -> viewModel.clearEquation()
-                                        "=" -> viewModel.evaluateUserEquation()
-                                        "π" -> viewModel.appendToEquation("pi")
-                                        "e" -> viewModel.appendToEquation("e")
-                                        else -> viewModel.appendToEquation(key.label)
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = key.label,
@@ -419,28 +411,14 @@ fun ScienceGameScreen(
 
     if (viewModel.levelComplete) {
         val isLastLevel = viewModel.level >= GameViewModel.MAX_LEVEL
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissLevelComplete() },
-            containerColor = cs.surface,
-            title = {
-                Text(
-                    text = if (isLastLevel) "All Levels Complete!" else "Match Achieved!",
-                    style = MaterialTheme.typography.headlineMedium
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "${viewModel.score}%",
-                        style = GrapherMono.Large,
-                        fontSize = 32.sp,
-                        color = cs.secondary
-                    )
-                    Text("Target: y = ${viewModel.targetEquation}", style = GrapherMono.Small, color = cs.onSurfaceVariant)
-                    Text("Yours:  y = ${viewModel.userEquation}", style = GrapherMono.Small, color = cs.onSurface)
+        GlassDialogOverlay(
+            visible = true,
+            title = if (isLastLevel) "All Levels Complete!" else "Match Achieved!",
+            onDismiss = { viewModel.dismissLevelComplete() },
+            actions = {
+                TextButton(onClick = { viewModel.dismissLevelComplete() }) {
+                    Text("Inspect Curve")
                 }
-            },
-            confirmButton = {
                 Button(
                     shape = CircleShape,
                     onClick = {
@@ -449,12 +427,18 @@ fun ScienceGameScreen(
                 ) {
                     Text(if (isLastLevel) "Keep Playing" else "Next Level")
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.dismissLevelComplete() }) {
-                    Text("Inspect Curve")
-                }
             }
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${viewModel.score}%",
+                    style = GrapherMono.Large,
+                    fontSize = 36.sp,
+                    color = cs.secondary
+                )
+                Text("Target: y = ${viewModel.targetEquation}", style = GrapherMono.Small, color = cs.onSurfaceVariant)
+                Text("Yours:  y = ${viewModel.userEquation}", style = GrapherMono.Small, color = cs.onSurface)
+            }
+        }
     }
 }

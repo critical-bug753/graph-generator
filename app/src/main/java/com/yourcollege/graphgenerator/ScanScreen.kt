@@ -44,14 +44,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -640,31 +638,12 @@ fun ScanScreen(
     editingPoint?.let { point ->
         var editX by remember(point.id) { mutableStateOf(point.x.toString()) }
         var editY by remember(point.id) { mutableStateOf(point.y.toString()) }
-        AlertDialog(
-            onDismissRequest = { editingPoint = null },
-            containerColor = cs.surface,
-            title = { Text("Edit Scanned Point") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = editX,
-                        onValueChange = { editX = it },
-                        label = { Text("X") },
-                        textStyle = GrapherMono.Medium,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = editY,
-                        onValueChange = { editY = it },
-                        label = { Text("Y") },
-                        textStyle = GrapherMono.Medium,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true
-                    )
-                }
-            },
-            confirmButton = {
+        GlassDialogOverlay(
+            visible = true,
+            title = "Edit Scanned Point",
+            onDismiss = { editingPoint = null },
+            actions = {
+                TextButton(onClick = { editingPoint = null }) { Text("Cancel") }
                 Button(
                     shape = CircleShape,
                     onClick = {
@@ -676,11 +655,29 @@ fun ScanScreen(
                         editingPoint = null
                     }
                 ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingPoint = null }) { Text("Cancel") }
             }
-        )
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                GlassInputField(
+                    label = "X",
+                    value = editX,
+                    onValueChange = { editX = it },
+                    keyboardType = KeyboardType.Decimal,
+                    modifier = Modifier.weight(1f)
+                )
+                GlassInputField(
+                    label = "Y",
+                    value = editY,
+                    onValueChange = { editY = it },
+                    keyboardType = KeyboardType.Decimal,
+                    labelColor = cs.primary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 }
 

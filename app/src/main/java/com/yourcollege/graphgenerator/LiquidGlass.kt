@@ -2,24 +2,40 @@ package com.yourcollege.graphgenerator
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +69,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -70,6 +87,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -632,12 +651,15 @@ fun GlassIconButton(
     iconSize: Dp = 18.dp,
     tint: Color = MaterialTheme.colorScheme.onSurface
 ) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .liquidGlass(shape = CircleShape, shadowElevation = 6.dp, blurRadius = 10.dp, refractionHeight = 12.dp, refractionAmount = 22.dp)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center
+    GlassPressSurface(
+        onClick = onClick,
+        shape = CircleShape,
+        fillColor = LiquidColors.glassFill,
+        shadowElevation = 6.dp,
+        blurRadius = 10.dp,
+        refractionHeight = 12.dp,
+        refractionAmount = 22.dp,
+        modifier = modifier.size(size)
     ) {
         Icon(
             imageVector = icon,
@@ -645,6 +667,320 @@ fun GlassIconButton(
             tint = tint,
             modifier = Modifier.size(iconSize)
         )
+    }
+}
+
+/**
+ * Interactive Liquid Glass button/key surface with real `PrismalPressRipple` spring lift,
+ * lens stretch, and additive white press glow on every tap.
+ */
+@Composable
+fun GlassPressSurface(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(14.dp),
+    fillColor: Color = LiquidColors.glassFill,
+    solidAccent: Boolean = false,
+    enabled: Boolean = true,
+    shadowElevation: Dp = 4.dp,
+    blurRadius: Dp = 10.dp,
+    refractionHeight: Dp = 12.dp,
+    refractionAmount: Dp = 22.dp,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val supported = LocalPrismalSupported.current
+    val backdrop: PrismalBackdrop? = LocalPrismalParentGlassLayer.current ?: LocalPrismalBackdrop.current
+    val pipeline = LocalPrismalPipeline.current
+    val isDark = LiquidColors.isDark
+    val density = LocalDensity.current
+    val resolvedShape = remember(shape, density) { resolvePrismalShape(shape, density) }
+    val lc = LiquidColors
+
+    if (supported && backdrop != null && !solidAccent) {
+        val isLiquidTier = pipeline == PrismalGlassPipeline.Liquid
+        val scope = rememberCoroutineScope()
+        val pressRipple = remember(scope, enabled) {
+            if (enabled) PrismalPressRipple(animationScope = scope) else null
+        }
+        val pressLiftPx = with(density) { 4.dp.toPx() }
+        val effectiveTint = resolvePrismalSurfaceTint(fillColor, isDark, pipeline)
+        val borderBrush = remember(isDark, isLiquidTier) {
+            Brush.linearGradient(
+                colors = when {
+                    isLiquidTier && isDark -> listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.16f))
+                    isLiquidTier -> listOf(Color.White.copy(alpha = 0.56f), Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.34f))
+                    isDark -> listOf(Color.White.copy(alpha = 0.44f), Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.28f))
+                    else -> listOf(Color.White.copy(alpha = 0.96f), Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.74f))
+                }
+            )
+        }
+        val borderWidth = if (isLiquidTier) 0.65.dp else 1.15.dp
+
+        Box(
+            modifier = modifier
+                .drawPrismalGlass(
+                    backdrop = backdrop,
+                    shape = { resolvedShape },
+                    effects = {
+                        applyPrismalGlassEffects(
+                            density = density,
+                            adaptiveLuminance = false,
+                            luminance = if (isDark) 0.18f else 0.82f,
+                            blurRadiusPx = with(density) { (if (isLiquidTier) blurRadius * 0.55f else blurRadius).coerceAtLeast(5.dp).toPx() },
+                            refractionHeightPx = with(density) { refractionHeight.toPx() },
+                            refractionAmountPx = with(density) { refractionAmount.toPx() },
+                            chromaticAberration = if (isLiquidTier) 0.22f else 0.12f,
+                            useVibrancy = false
+                        )
+                    },
+                    specular = { if (isLiquidTier || !isDark) PrismalSpecular.Default else PrismalSpecular.Ambient },
+                    depthShadow = if (shadowElevation > 2.dp) {
+                        {
+                            PrismalDepthShadow(
+                                radius = (shadowElevation * 1.5f).coerceAtLeast(4.dp),
+                                color = Color.Black.copy(alpha = if (isDark) 0.30f else 0.11f)
+                            )
+                        }
+                    } else null,
+                    depthInset = if (isLiquidTier) {
+                        { PrismalDepthInset(radius = 6.dp, alpha = if (isDark) 0.26f else 0.16f) }
+                    } else null,
+                    layerBlock = if (pressRipple != null) {
+                        {
+                            val width = size.width.coerceAtLeast(1f)
+                            val heightPx = size.height.coerceAtLeast(1f)
+                            val progress = pressRipple.pressProgress
+                            val scale = lerp(1f, 1f + pressLiftPx / heightPx, progress)
+                            val maxOffset = size.minDimension.coerceAtLeast(1f)
+                            val offset = pressRipple.offset
+                            translationX = maxOffset * tanh(0.05f * offset.x / maxOffset)
+                            translationY = maxOffset * tanh(0.05f * offset.y / maxOffset)
+                            val maxDragScale = pressLiftPx / heightPx
+                            val offsetAngle = atan2(offset.y, offset.x)
+                            scaleX = scale + maxDragScale * abs(cos(offsetAngle) * offset.x / size.maxDimension.coerceAtLeast(1f)) * (width / heightPx).fastCoerceAtMost(1f)
+                            scaleY = scale + maxDragScale * abs(sin(offsetAngle) * offset.y / size.maxDimension.coerceAtLeast(1f)) * (heightPx / width).fastCoerceAtMost(1f)
+                        }
+                    } else null,
+                    onDrawSurface = {
+                        if (effectiveTint.alpha > 0.01f) drawRect(effectiveTint)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(Color.White.copy(alpha = if (isDark) 0.10f else 0.26f), Color.Transparent),
+                                endY = size.height * 0.50f
+                            )
+                        )
+                        if (pressRipple != null && pressRipple.pressProgress > 0.01f) {
+                            drawRect(
+                                color = Color.White.copy(alpha = 0.24f * pressRipple.pressProgress),
+                                blendMode = BlendMode.Plus
+                            )
+                        }
+                    }
+                )
+                .clip(resolvedShape)
+                .border(borderWidth, borderBrush, resolvedShape)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick
+                )
+                .then(
+                    if (pressRipple != null) Modifier.then(pressRipple.modifier).then(pressRipple.gestureModifier)
+                    else Modifier
+                ),
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+        return
+    }
+
+    // Solid accent button (e.g. "=", active level node) with press glow & spring stretch
+    val scope = rememberCoroutineScope()
+    val pressRipple = remember(scope, enabled) {
+        if (enabled) PrismalPressRipple(animationScope = scope) else null
+    }
+    val pressLiftPx = with(density) { 4.dp.toPx() }
+    Box(
+        modifier = modifier
+            .shadow(shadowElevation, shape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
+            .clip(shape)
+            .background(fillColor, shape)
+            .drawWithContent {
+                drawContent()
+                if (pressRipple != null && pressRipple.pressProgress > 0.01f) {
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.22f * pressRipple.pressProgress),
+                        blendMode = BlendMode.Plus
+                    )
+                }
+            }
+            .then(
+                if (pressRipple != null) {
+                    Modifier
+                        .then(pressRipple.modifier)
+                        .then(pressRipple.gestureModifier)
+                } else Modifier
+            )
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+/**
+ * In-window Liquid Glass modal popup overlay (uses the Activity window's `PrismalGlassLayer`
+ * so the real chart, glowing curves, and UI visibly refract through the popup surface!).
+ */
+@Composable
+fun GlassDialogOverlay(
+    visible: Boolean,
+    title: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit
+) {
+    if (visible) {
+        BackHandler(onBack = onDismiss)
+    }
+    val cs = MaterialTheme.colorScheme
+    val lc = LiquidColors
+    val scrimColor = if (lc.isDark) Color(0x88020617) else Color(0x440F172A)
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(140))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scrimColor)
+                .imePadding()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .padding(horizontal = 20.dp, vertical = 28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = modifier
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth()
+                    .animateEnterExit(
+                        enter = scaleIn(tween(200), initialScale = 0.93f) + fadeIn(tween(180)),
+                        exit = scaleOut(tween(140), targetScale = 0.95f) + fadeOut(tween(120))
+                    )
+                    .liquidGlass(
+                        shape = RoundedCornerShape(28.dp),
+                        fillColor = if (lc.isDark) Color(0x990D1326) else Color(0xCCF8FAFF),
+                        shadowElevation = 20.dp,
+                        blurRadius = 22.dp,
+                        refractionHeight = 20.dp,
+                        refractionAmount = 38.dp
+                    )
+                    // Consume taps inside the card so they don't dismiss the overlay
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = cs.onSurface
+                    )
+                    content()
+                    Spacer(Modifier.height(2.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Unified Liquid Glass input field used across all popups (Edit Point, Add Point,
+ * Configure Plot, Saved Datasets, Edit Scanned Point).
+ */
+@Composable
+fun GlassInputField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    monospace: Boolean = true,
+    textAlign: TextAlign = TextAlign.Start,
+    labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    placeholder: String = ""
+) {
+    val cs = MaterialTheme.colorScheme
+    val lc = LiquidColors
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = labelColor,
+            maxLines = 1
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    color = if (lc.isDark) Color(0x22FFFFFF) else Color(0xBFFFFFFF),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(lc.rimTopLeft.copy(alpha = 0.55f), lc.rimMid, lc.rimBottomRight.copy(alpha = 0.45f))
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 11.dp)
+        ) {
+            if (value.isEmpty() && placeholder.isNotEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = (if (monospace) GrapherMono.Medium else MaterialTheme.typography.bodyMedium).copy(
+                        color = cs.onSurfaceVariant.copy(alpha = 0.55f),
+                        textAlign = textAlign
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                textStyle = (if (monospace) GrapherMono.Medium else MaterialTheme.typography.bodyMedium).copy(
+                    color = cs.onSurface,
+                    textAlign = textAlign
+                ),
+                cursorBrush = SolidColor(cs.primary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -737,16 +1073,18 @@ fun FloatingGlassNavDock(
                                 imageVector = item.icon,
                                 contentDescription = item.label,
                                 tint = if (isHighlighted) selectedColor else unselectedColor,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(if (isHighlighted) 20.dp else 22.dp)
                             )
-                            Text(
-                                text = item.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isHighlighted) selectedColor else unselectedColor,
-                                maxLines = 1
-                            )
+                            AnimatedVisibility(visible = isHighlighted) {
+                                Text(
+                                    text = item.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = selectedColor,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -773,8 +1111,10 @@ fun FloatingGlassNavDock(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(20.dp))
-                        Text(item.label, fontSize = 10.sp, color = tint, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                        Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(if (selected) 19.dp else 21.dp))
+                        if (selected) {
+                            Text(item.label, fontSize = 10.sp, color = tint, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
@@ -816,14 +1156,14 @@ private val BgPalette = listOf(
 
 private fun newParticle(randomStart: Boolean): CurveParticle {
     val dir = if (Random.nextBoolean()) 1 else -1
-    // Long graceful sweeping trail that enters & exits within ~1 second
-    val trail = 1.05f + Random.nextFloat() * 0.40f
+    // Calm sweeping trail that spawns once every ~2 seconds
+    val trail = 1.05f + Random.nextFloat() * 0.35f
     val startX = if (randomStart) 0.25f + Random.nextFloat() * 0.50f else if (dir == 1) -0.05f else 1.05f
     return CurveParticle(
         type = Random.nextInt(6),
         dir = dir,
         xFrac = startX,
-        speedFrac = 2.05f + Random.nextFloat() * 0.55f,
+        speedFrac = 0.72f + Random.nextFloat() * 0.22f,
         trailFrac = trail,
         radius = 8f + Random.nextFloat() * 5f,
         color = BgPalette[Random.nextInt(BgPalette.size)],
@@ -867,7 +1207,7 @@ fun MathGraphBackground(modifier: Modifier = Modifier) {
                 val dt = if (lastMs == 0L) 0.016f else ((ms - lastMs) / 1000f).coerceAtMost(0.05f)
                 lastMs = ms
                 spawnAcc += dt
-                if (spawnAcc >= 0.70f && particles.size < 2) {
+                if (spawnAcc >= 2.0f && particles.size < 2) {
                     spawnAcc = 0f
                     particles.add(newParticle(false))
                 }
