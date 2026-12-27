@@ -16,3 +16,6 @@
 # Data models
 -keep class com.yourcollege.graphgenerator.DataPoint { *; }
 -keep class com.yourcollege.graphgenerator.EngineeringDataPoint { *; }
+
+# PrismalAGSL Liquid Glass shaders
+-keep class com.styropyr0.prismal.** { *; }

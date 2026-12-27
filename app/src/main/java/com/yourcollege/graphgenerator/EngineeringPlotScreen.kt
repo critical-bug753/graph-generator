@@ -42,11 +42,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -173,7 +168,7 @@ fun EngineeringPlotScreen(
                         onClick = { showSavedDialog = true }
                     )
                     GlassIconButton(
-                        icon = Icons.Default.Share,
+                        icon = ThemeIcons.Share,
                         contentDescription = "Export PDF",
                         size = 36.dp,
                         iconSize = 17.dp,
@@ -459,7 +454,7 @@ fun EngineeringPlotScreen(
                                             modifier = Modifier.size(34.dp)
                                         ) {
                                             Icon(
-                                                Icons.Default.Edit,
+                                                ThemeIcons.Edit,
                                                 contentDescription = "Edit",
                                                 tint = cs.primary,
                                                 modifier = Modifier.size(16.dp)
@@ -470,7 +465,7 @@ fun EngineeringPlotScreen(
                                             modifier = Modifier.size(34.dp)
                                         ) {
                                             Icon(
-                                                Icons.Default.Delete,
+                                                ThemeIcons.Delete,
                                                 contentDescription = "Delete",
                                                 tint = cs.error,
                                                 modifier = Modifier.size(16.dp)
@@ -502,7 +497,7 @@ fun EngineeringPlotScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(18.dp))
+                Icon(ThemeIcons.Add, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(18.dp))
                 Text("Add", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary)
             }
         }
@@ -678,7 +673,7 @@ fun EngineeringPlotScreen(
                                     DatasetStore.delete(context, name)
                                     savedNames = DatasetStore.listNames(context)
                                 }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete $name", tint = cs.error)
+                                    Icon(ThemeIcons.Delete, contentDescription = "Delete $name", tint = cs.error)
                                 }
                             }
                             HorizontalDivider(color = cs.outline.copy(alpha = 0.2f))

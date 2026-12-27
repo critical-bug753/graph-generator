@@ -108,53 +108,58 @@ fun AppNavigation() {
         )
     }
 
-    // Living Cartesian Graph Paper & Animated Curve Particles sit behind every Liquid Glass screen
-    Box(modifier = Modifier.fillMaxSize()) {
-        MathGraphBackground()
+    // Living Cartesian Graph Paper & Animated Curve Particles recorded into PrismalGlassLayer
+    // so every Liquid Glass surface refracts the live background with AGSL shaders!
+    LiquidGlassBackdropStage(
+        modifier = Modifier.fillMaxSize(),
+        backgroundContent = {
+            MathGraphBackground()
+        },
+        overlayContent = {
+            NavHost(
+                navController = navController,
+                startDestination = "splash",
+                modifier = Modifier.fillMaxSize()
+            ) {
+                composable("splash") {
+                    SplashScreen(onNavigateToMain = {
+                        navController.navigate("menu") {
+                            popUpTo("splash") { inclusive = true }
+                        }
+                    })
+                }
+                composable("menu") {
+                    MainMenuScreen(navController, sharedEngineeringVm, sharedGameVm)
+                }
+                composable("engineering_plot") {
+                    EngineeringPlotScreen(navController, sharedEngineeringVm)
+                }
+                composable("science_game") {
+                    ScienceGameScreen(navController, sharedGameVm)
+                }
+                composable("double_integration") {
+                    DoubleIntegrationScreen(navController)
+                }
+                composable("scan_graph") {
+                    ScanScreen(navController, sharedEngineeringVm)
+                }
+            }
 
-        NavHost(
-            navController = navController,
-            startDestination = "splash",
-            modifier = Modifier.fillMaxSize()
-        ) {
-            composable("splash") {
-                SplashScreen(onNavigateToMain = {
-                    navController.navigate("menu") {
-                        popUpTo("splash") { inclusive = true }
-                    }
-                })
-            }
-            composable("menu") {
-                MainMenuScreen(navController, sharedEngineeringVm, sharedGameVm)
-            }
-            composable("engineering_plot") {
-                EngineeringPlotScreen(navController, sharedEngineeringVm)
-            }
-            composable("science_game") {
-                ScienceGameScreen(navController, sharedGameVm)
-            }
-            composable("double_integration") {
-                DoubleIntegrationScreen(navController)
-            }
-            composable("scan_graph") {
-                ScanScreen(navController, sharedEngineeringVm)
+            if (showBottomDock) {
+                FloatingGlassNavDock(
+                    items = navItems,
+                    currentRoute = currentRoute,
+                    onSelect = { route ->
+                        navController.navigate(route) {
+                            popUpTo("menu") { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
         }
-
-        if (showBottomDock) {
-            FloatingGlassNavDock(
-                items = navItems,
-                currentRoute = currentRoute,
-                onSelect = { route ->
-                    navController.navigate(route) {
-                        popUpTo("menu") { inclusive = false }
-                        launchSingleTop = true
-                    }
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
-        }
-    }
+    )
 }
 
 @Composable

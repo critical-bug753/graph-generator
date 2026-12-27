@@ -44,9 +44,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -349,7 +346,7 @@ fun ScanScreen(
                 }
                 if (viewModel.parsedPoints.isNotEmpty()) {
                     GlassIconButton(
-                        icon = Icons.Default.Delete,
+                        icon = ThemeIcons.Delete,
                         contentDescription = "Clear scanned points",
                         size = 36.dp,
                         iconSize = 17.dp,
@@ -603,10 +600,10 @@ fun ScanScreen(
                                 Text("%.2f".format(point.x), style = GrapherMono.Small, color = cs.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                                 Text("%.2f".format(point.y), style = GrapherMono.Small, color = cs.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                                 IconButton(onClick = { editingPoint = point }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = cs.primary, modifier = Modifier.size(15.dp))
+                                    Icon(ThemeIcons.Edit, contentDescription = "Edit", tint = cs.primary, modifier = Modifier.size(15.dp))
                                 }
                                 IconButton(onClick = { viewModel.removePoint(point.id) }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = cs.error, modifier = Modifier.size(15.dp))
+                                    Icon(ThemeIcons.Delete, contentDescription = "Delete", tint = cs.error, modifier = Modifier.size(15.dp))
                                 }
                             }
                             HorizontalDivider(color = cs.outline.copy(alpha = 0.2f))

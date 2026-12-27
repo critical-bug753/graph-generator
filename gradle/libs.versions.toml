@@ -1,19 +1,20 @@
 [versions]
-agp = "8.8.0"
-kotlin = "2.0.0"
+agp = "9.3.1"
+kotlin = "2.4.20"
 coreKtx = "1.15.0"
 junit = "4.13.2"
 junitVersion = "1.2.1"
 espressoCore = "3.6.1"
 lifecycleRuntimeKtx = "2.8.7"
 activityCompose = "1.10.0"
-composeBom = "2025.02.00"
+composeBom = "2026.06.01"
 mpAndroidChart = "v3.1.0"
 material = "1.12.0"
 navigationCompose = "2.8.7"
 exp4j = "0.4.8"
 mlkitTextRecognition = "19.0.1"
 camerax = "1.4.1"
+prismal = "v1.0.8"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -40,6 +41,7 @@ androidx-camera-core = { group = "androidx.camera", name = "camera-core", versio
 androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+prismal = { group = "com.github.styropyr0.PrismalAGSL", name = "Prismal", version.ref = "prismal" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

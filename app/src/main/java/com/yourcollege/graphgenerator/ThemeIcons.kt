@@ -274,4 +274,69 @@ object ThemeIcons {
             }
         }.build()
     }
+
+    val Add: ImageVector by lazy {
+        ImageVector.Builder("Add", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(12f, 5f); verticalLineTo(19f)
+                moveTo(5f, 12f); horizontalLineTo(19f)
+            }
+        }.build()
+    }
+
+    val Edit: ImageVector by lazy {
+        ImageVector.Builder("Edit", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.7f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 20f); horizontalLineTo(21f)
+                moveTo(16.5f, 3.5f); arcToRelative(2.1f, 2.1f, 0f, false, true, 3f, 3f)
+                lineTo(7f, 19f); lineTo(3f, 20f); lineTo(4f, 16f); close()
+            }
+        }.build()
+    }
+
+    val Delete: ImageVector by lazy {
+        ImageVector.Builder("Delete", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.7f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(3f, 6f); horizontalLineTo(21f)
+                moveTo(8f, 6f); verticalLineTo(4f); horizontalLineTo(16f); verticalLineTo(6f)
+                moveTo(19f, 6f); lineTo(18f, 20f); horizontalLineTo(6f); lineTo(5f, 6f)
+                moveTo(10f, 11f); verticalLineTo(16f)
+                moveTo(14f, 11f); verticalLineTo(16f)
+            }
+        }.build()
+    }
+
+    val Share: ImageVector by lazy {
+        ImageVector.Builder("Share", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.7f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 3f); verticalLineTo(15f)
+                moveTo(7f, 8f); lineTo(12f, 3f); lineTo(17f, 8f)
+                moveTo(5f, 14f); verticalLineTo(19f); arcToRelative(2f, 2f, 0f, false, false, 2f, 2f)
+                horizontalLineTo(17f); arcToRelative(2f, 2f, 0f, false, false, 2f, -2f); verticalLineTo(14f)
+            }
+        }.build()
+    }
 }
