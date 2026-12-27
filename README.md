@@ -25,8 +25,10 @@ tables directly into plotted points.
   a 5-column custom math keypad with `x` variable key, **level selector**, **hints**, persistent
   **high scores**, RMS accuracy scoring, pulsing dashed target curve, haptics, a **Match Achieved!**
   dialog, and printable PDF reports.
-* **Nocturnal Glass & Light Precision Themes** — persistent dark/light toggle synced to system
-  status and navigation bar icon contrast.
+* **Liquid Glass Design System (Obsidian Optics & Frosted Quartz)** — live Cartesian graph-paper
+  background with animated curve trails, optical translucent glass cards with diagonal specular
+  rims, detached floating pill navigation dock with custom scientific icons, explicit sans/tabular
+  monospace typography, and persisted dark/light toggle synced to system bar contrast.
 
 ## Tech Stack
 * **Language:** Kotlin 2.0 (JVM target 11)

@@ -9,12 +9,14 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.max
@@ -31,21 +33,25 @@ fun GameCanvas(
     drawProgress: Float,
     modifier: Modifier = Modifier
 ) {
+    val cs = MaterialTheme.colorScheme
+    val lc = LiquidColors
+
     val ghostAlpha by rememberInfiniteTransition(label = "ghostPulse").animateFloat(
         animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
+            animation = tween(1400, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        initialValue = 0.35f,
-        targetValue = 0.85f,
+        initialValue = 0.45f,
+        targetValue = 0.92f,
         label = "alpha"
     )
 
-    val plotBgColor = NocturnalGlass.surfaceContainerLowest
-    val gridColor = NocturnalGlass.outlineVariant.copy(alpha = 0.4f)
-    val axisColor = NocturnalGlass.outline.copy(alpha = 0.5f)
-    val tickColorInt = NocturnalGlass.onSurfaceVariant.toArgb()
-    val ghostColorInt = NocturnalGlass.outline.toArgb()
+    val plotBgColor = lc.surfaceCanvas
+    val gridColor = cs.outline.copy(alpha = 0.35f)
+    val axisColor = cs.onSurfaceVariant.copy(alpha = 0.65f)
+    val tickColorInt = cs.onSurfaceVariant.toArgb()
+    val ghostColor = cs.tertiary
+    val ghostColorInt = ghostColor.toArgb()
     val userColorInt = userColor.toArgb()
 
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -63,14 +69,14 @@ fun GameCanvas(
         val yMax = rawMax.toFloat()
         val yMin = rawMin.toFloat()
         val ySpan = if (yMax - yMin < 1e-6f) 1f else (yMax - yMin)
-        val yPad = ySpan * 0.08f
+        val yPad = ySpan * 0.12f
         val yTopVal = yMax + yPad
         val yTotalSpan = ySpan + 2 * yPad
 
-        val padLeft = 72f
-        val padRight = 32f
-        val padTop = 16f
-        val padBottom = 48f
+        val padLeft = 64f
+        val padRight = 28f
+        val padTop = 14f
+        val padBottom = 38f
         val plotW = size.width - padLeft - padRight
         val plotH = size.height - padTop - padBottom
         val xRange = if (xMax - xMin < 1e-9) 1.0 else (xMax - xMin)
@@ -84,33 +90,44 @@ fun GameCanvas(
             size = Size(plotW, plotH)
         )
 
-        val gridSteps = 8
+        val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+        val gridSteps = 4
         for (i in 0..gridSteps) {
             val x = padLeft + (plotW / gridSteps) * i
-            drawLine(gridColor, Offset(x, padTop), Offset(x, padTop + plotH), 1f)
+            drawLine(gridColor, Offset(x, padTop), Offset(x, padTop + plotH), 1.2f, pathEffect = dash)
             val y = padTop + (plotH / gridSteps) * i
-            drawLine(gridColor, Offset(padLeft, y), Offset(padLeft + plotW, y), 1f)
+            drawLine(gridColor, Offset(padLeft, y), Offset(padLeft + plotW, y), 1.2f, pathEffect = dash)
         }
-        drawLine(
-            axisColor,
-            Offset(padLeft, yToPx(0f).coerceIn(padTop, padTop + plotH)),
-            Offset(padLeft + plotW, yToPx(0f).coerceIn(padTop, padTop + plotH)),
-            1.5f
-        )
-        drawLine(
-            axisColor,
-            Offset(xToPx(xMin), padTop),
-            Offset(xToPx(xMin), padTop + plotH),
-            1.5f
-        )
+
+        // Principal axes
+        val zeroY = yToPx(0f).coerceIn(padTop, padTop + plotH)
+        val zeroX = xToPx(0.0).coerceIn(padLeft, padLeft + plotW)
+        drawLine(axisColor, Offset(padLeft, zeroY), Offset(padLeft + plotW, zeroY), 1.8f)
+        drawLine(axisColor, Offset(zeroX, padTop), Offset(zeroX, padTop + plotH), 1.8f)
 
         val nativeCanvas = drawContext.canvas.nativeCanvas
-        val tickPaint = android.graphics.Paint().apply {
-            isAntiAlias = true
-            textSize = 24f
-            color = tickColorInt
+
+        // Translucent error band shaded between target & user curves
+        if (finiteTarget.isNotEmpty() && finiteUser.isNotEmpty()) {
+            val bandPath = AndroidPath()
+            val tPts = finiteTarget.map { Offset(xToPx(it.x), yToPx(it.y.toFloat())) }
+            val uPts = finiteUser.map { Offset(xToPx(it.x), yToPx(it.y.toFloat())) }
+            tPts.forEachIndexed { idx, p ->
+                if (idx == 0) bandPath.moveTo(p.x, p.y) else bandPath.lineTo(p.x, p.y)
+            }
+            for (idx in uPts.size - 1 downTo 0) {
+                bandPath.lineTo(uPts[idx].x, uPts[idx].y)
+            }
+            bandPath.close()
+            val bandPaint = android.graphics.Paint().apply {
+                isAntiAlias = true
+                color = ghostColor.copy(alpha = 0.16f).toArgb()
+                style = android.graphics.Paint.Style.FILL
+            }
+            nativeCanvas.drawPath(bandPath, bandPaint)
         }
 
+        // Pulsing dashed ghost target curve
         if (finiteTarget.isNotEmpty()) {
             val pts = finiteTarget.map { Offset(xToPx(it.x), yToPx(it.y.toFloat())) }
             val path = smoothPath(pts)
@@ -119,21 +136,13 @@ fun GameCanvas(
                 color = ghostColorInt
                 alpha = (ghostAlpha * 255).toInt().coerceIn(0, 255)
                 style = android.graphics.Paint.Style.STROKE
-                strokeWidth = 4f
+                strokeWidth = 4.5f
                 pathEffect = android.graphics.DashPathEffect(floatArrayOf(12f, 10f), 0f)
             }
             nativeCanvas.drawPath(path, ghostPaint)
-            val mid = pts[pts.size / 2]
-            val labelPaint = android.graphics.Paint().apply {
-                isAntiAlias = true
-                textSize = 28f
-                color = ghostColorInt
-                alpha = (ghostAlpha * 255).toInt().coerceIn(0, 255)
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-            }
-            nativeCanvas.drawText("target curve", mid.x + 8f, mid.y - 8f, labelPaint)
         }
 
+        // Glowing smooth user curve with draw animation
         if (finiteUser.isNotEmpty()) {
             val pts = finiteUser.map { Offset(xToPx(it.x), yToPx(it.y.toFloat())) }
             val path = smoothPath(pts)
@@ -148,16 +157,15 @@ fun GameCanvas(
                 pathEffect = android.graphics.DashPathEffect(floatArrayOf(length, length), phase)
             }
             nativeCanvas.drawPath(path, userPaint)
-            val mid = pts.getOrElse(pts.size / 2) { pts.last() }
-            val labelPaint = android.graphics.Paint().apply {
-                isAntiAlias = true
-                textSize = 26f
-                color = userColorInt
-            }
-            nativeCanvas.drawText("yours", mid.x + 8f, mid.y - 8f, labelPaint)
         }
 
-        // X-axis tick labels (align edges so first/last labels never clip)
+        // X & Y tick labels in monospace
+        val tickPaint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            textSize = 21f
+            color = tickColorInt
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
         for (i in 0..gridSteps step 2) {
             val xv = xMin + xRange * i / gridSteps
             tickPaint.textAlign = when (i) {
@@ -165,23 +173,12 @@ fun GameCanvas(
                 gridSteps -> android.graphics.Paint.Align.RIGHT
                 else -> android.graphics.Paint.Align.CENTER
             }
-            nativeCanvas.drawText(
-                formatTick(xv),
-                padLeft + (plotW / gridSteps) * i,
-                padTop + plotH + 32f,
-                tickPaint
-            )
+            nativeCanvas.drawText(formatTick(xv), padLeft + (plotW / gridSteps) * i, padTop + plotH + 26f, tickPaint)
         }
-        // Y-axis tick labels
         tickPaint.textAlign = android.graphics.Paint.Align.RIGHT
         for (i in 0..gridSteps step 2) {
             val yv = (yTopVal - yTotalSpan * i / gridSteps).toDouble()
-            nativeCanvas.drawText(
-                formatTick(yv),
-                padLeft - 8f,
-                padTop + (plotH / gridSteps) * i + 8f,
-                tickPaint
-            )
+            nativeCanvas.drawText(formatTick(yv), padLeft - 8f, padTop + (plotH / gridSteps) * i + 7f, tickPaint)
         }
     }
 }

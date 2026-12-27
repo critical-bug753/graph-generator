@@ -6,32 +6,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,10 +34,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -55,6 +50,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.delay
+import kotlin.math.sin
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,12 +76,7 @@ class MainActivity : ComponentActivity() {
                 LocalThemeToggle provides (isDark to toggleTheme)
             ) {
                 NocturnalGlassTheme(darkTheme = isDark) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = NocturnalGlass.background
-                    ) {
-                        AppNavigation()
-                    }
+                    AppNavigation()
                 }
             }
         }
@@ -96,90 +87,35 @@ class MainActivity : ComponentActivity() {
 fun AppNavigation() {
     val navController = rememberNavController()
     val sharedEngineeringVm: EngineeringViewModel = viewModel()
+    val sharedGameVm: GameViewModel = viewModel()
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        sharedGameVm.attachPrefs(context)
+    }
+
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showBottomNav = currentRoute != "splash" && currentRoute != null
+    val showBottomDock = currentRoute != "splash" && currentRoute != null
 
-    val navColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = NocturnalGlass.primary,
-        selectedTextColor = NocturnalGlass.primary,
-        unselectedIconColor = NocturnalGlass.onSurfaceVariant,
-        unselectedTextColor = NocturnalGlass.onSurfaceVariant,
-        indicatorColor = NocturnalGlass.surfaceContainerLow.copy(alpha = 0.5f)
-    )
+    val navItems = remember {
+        listOf(
+            GlassNavItem("menu", "Home", ThemeIcons.NavHome),
+            GlassNavItem("engineering_plot", "Plots", ThemeIcons.NavPlots),
+            GlassNavItem("science_game", "Game", ThemeIcons.NavGame),
+            GlassNavItem("double_integration", "Visuals", ThemeIcons.NavVisuals),
+            GlassNavItem("scan_graph", "Scan", ThemeIcons.NavScan)
+        )
+    }
 
-    Scaffold(
-        bottomBar = {
-            if (showBottomNav) {
-                NavigationBar {
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                        label = { Text("Menu") },
-                        selected = currentRoute == "menu",
-                        onClick = {
-                            navController.navigate("menu") {
-                                popUpTo("menu") { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        colors = navColors
-                    )
-                    NavigationBarItem(
-                        icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
-                        label = { Text("Plots") },
-                        selected = currentRoute == "engineering_plot",
-                        onClick = {
-                            navController.navigate("engineering_plot") {
-                                popUpTo("menu") { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        colors = navColors
-                    )
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Star, contentDescription = null) },
-                        label = { Text("Game") },
-                        selected = currentRoute == "science_game",
-                        onClick = {
-                            navController.navigate("science_game") {
-                                popUpTo("menu") { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        colors = navColors
-                    )
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Build, contentDescription = null) },
-                        label = { Text("Visuals") },
-                        selected = currentRoute == "double_integration",
-                        onClick = {
-                            navController.navigate("double_integration") {
-                                popUpTo("menu") { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        colors = navColors
-                    )
-                    NavigationBarItem(
-                        icon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        label = { Text("Scan") },
-                        selected = currentRoute == "scan_graph",
-                        onClick = {
-                            navController.navigate("scan_graph") {
-                                popUpTo("menu") { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        colors = navColors
-                    )
-                }
-            }
-        }
-    ) { padding ->
+    // Living Cartesian Graph Paper & Animated Curve Particles sit behind every Liquid Glass screen
+    Box(modifier = Modifier.fillMaxSize()) {
+        MathGraphBackground()
+
         NavHost(
             navController = navController,
             startDestination = "splash",
-            modifier = Modifier.padding(padding)
+            modifier = Modifier.fillMaxSize()
         ) {
             composable("splash") {
                 SplashScreen(onNavigateToMain = {
@@ -189,13 +125,13 @@ fun AppNavigation() {
                 })
             }
             composable("menu") {
-                MainMenuScreen(navController)
+                MainMenuScreen(navController, sharedEngineeringVm, sharedGameVm)
             }
             composable("engineering_plot") {
                 EngineeringPlotScreen(navController, sharedEngineeringVm)
             }
             composable("science_game") {
-                ScienceGameScreen(navController)
+                ScienceGameScreen(navController, sharedGameVm)
             }
             composable("double_integration") {
                 DoubleIntegrationScreen(navController)
@@ -204,53 +140,91 @@ fun AppNavigation() {
                 ScanScreen(navController, sharedEngineeringVm)
             }
         }
+
+        if (showBottomDock) {
+            FloatingGlassNavDock(
+                items = navItems,
+                currentRoute = currentRoute,
+                onSelect = { route ->
+                    navController.navigate(route) {
+                        popUpTo("menu") { inclusive = false }
+                        launchSingleTop = true
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
     }
 }
 
 @Composable
 fun SplashScreen(onNavigateToMain: () -> Unit) {
     var visible by remember { mutableStateOf(false) }
+    val waveProgress = remember { Animatable(0f) }
+    val cs = MaterialTheme.colorScheme
 
     LaunchedEffect(Unit) {
         visible = true
-        delay(1500)
+        waveProgress.animateTo(1f, tween(950, easing = LinearEasing))
+        delay(550)
         onNavigateToMain()
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NocturnalGlass.background),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(animationSpec = tween(500)) + scaleIn(animationSpec = tween(500)),
-            exit = fadeOut(animationSpec = tween(500))
+            enter = fadeIn(tween(420)) + scaleIn(tween(420), initialScale = 0.9f),
+            exit = fadeOut(tween(320))
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Star,
-                    contentDescription = null,
-                    tint = NocturnalGlass.primary,
-                    modifier = Modifier.size(64.dp)
-                )
-                Spacer(Modifier.height(16.dp))
+                Box(
+                    modifier = Modifier
+                        .size(88.dp)
+                        .liquidGlass(shape = RoundedCornerShape(26.dp), shadowElevation = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(56.dp)) {
+                        val path = Path()
+                        val maxX = size.width * waveProgress.value
+                        val midY = size.height / 2f
+                        val amp = size.height * 0.3f
+                        val steps = 60
+                        for (i in 0..steps) {
+                            val t = i.toFloat() / steps
+                            val x = maxX * t
+                            val y = midY - sin(t * waveProgress.value * Math.PI * 2.0).toFloat() * amp
+                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = path,
+                            brush = Brush.horizontalGradient(listOf(cs.secondary, cs.primary, cs.tertiary)),
+                            style = Stroke(width = 6f, cap = StrokeCap.Round)
+                        )
+                        if (waveProgress.value > 0.05f) {
+                            val dotX = maxX
+                            val dotY = midY - sin(waveProgress.value * Math.PI * 2.0).toFloat() * amp
+                            drawCircle(cs.secondary, radius = 6f, center = Offset(dotX, dotY))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
                 Text(
-                    text = "Scientific Grapher Suite",
-                    color = NocturnalGlass.onSurface,
+                    text = "Grapher",
+                    color = cs.onBackground,
                     style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.02f).sp
+                    fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Precision visualization environment",
-                    color = NocturnalGlass.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge
+                    text = "Scientific Optics Suite",
+                    color = cs.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
                 )
             }
         }

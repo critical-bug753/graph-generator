@@ -18,50 +18,50 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,12 +69,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -88,7 +90,6 @@ import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
 import com.github.mikephil.charting.data.LineDataSet
 import com.github.mikephil.charting.interfaces.datasets.ILineDataSet
-import com.github.mikephil.charting.utils.ColorTemplate
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -96,13 +97,19 @@ import kotlin.math.max
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EngineeringPlotScreen(navController: NavController, viewModel: EngineeringViewModel = viewModel()) {
+fun EngineeringPlotScreen(
+    navController: NavController,
+    viewModel: EngineeringViewModel = viewModel()
+) {
     val context = LocalContext.current
-    var xInput by remember { mutableStateOf("") }
-    val yInputs = remember { mutableStateListOf<String>().apply { repeat(viewModel.numSeries) { add("") } } }
+    val cs = MaterialTheme.colorScheme
+    val lc = LiquidColors
+    val (isDark, toggleTheme) = LocalThemeToggle.current
+
     var chartInstance by remember { mutableStateOf<LineChart?>(null) }
-    var showConfig by remember { mutableStateOf(viewModel.dataPoints.isEmpty()) }
+    var showConfig by remember { mutableStateOf(false) }
     var showSavedDialog by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
     var editingPoint by remember { mutableStateOf<EngineeringDataPoint?>(null) }
 
     val csvImportLauncher = rememberLauncherForActivityResult(
@@ -112,7 +119,6 @@ fun EngineeringPlotScreen(navController: NavController, viewModel: EngineeringVi
             try {
                 val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 if (text != null && viewModel.importCsv(text)) {
-                    showConfig = false
                     Toast.makeText(context, "Imported ${viewModel.dataPoints.size} rows", Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, "Could not parse CSV data", Toast.LENGTH_SHORT).show()
@@ -123,410 +129,638 @@ fun EngineeringPlotScreen(navController: NavController, viewModel: EngineeringVi
         }
     }
 
-    LaunchedEffect(viewModel.numSeries) {
-        yInputs.clear()
-        repeat(viewModel.numSeries) { yInputs.add("") }
-    }
-
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = NocturnalGlass.primary,
-        unfocusedBorderColor = NocturnalGlass.outlineVariant,
-        focusedTextColor = NocturnalGlass.onSurface,
-        unfocusedTextColor = NocturnalGlass.onSurface,
-        focusedLabelColor = NocturnalGlass.primary,
-        unfocusedLabelColor = NocturnalGlass.onSurfaceVariant,
-        cursorColor = NocturnalGlass.primary
-    )
-
-    Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0),
-                title = { Text("Engineering Multi-Plot", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    val (isDark, toggleTheme) = LocalThemeToggle.current
-                    IconButton(onClick = toggleTheme) {
-                        Icon(
-                            imageVector = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
-                            contentDescription = if (isDark) "Switch to light theme" else "Switch to dark theme"
-                        )
-                    }
-                    IconButton(onClick = { showConfig = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "Config")
-                    }
-                    IconButton(onClick = {
-                        chartInstance?.let { exportEngineeringPdf(context, it, viewModel) }
-                    }) {
-                        Icon(Icons.Default.Share, contentDescription = "Export PDF")
-                    }
-                }
-            )
-        }
-    ) { padding ->
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(16.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(top = 12.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                "Plot up to 5 Y-series, configure axes, and export an A4 PDF report.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NocturnalGlass.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
+            // Minimal Floating Top Bar (no redundant back arrow on top-level tab)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Multi-Plot",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = cs.onBackground
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassIconButton(
+                        icon = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
+                        contentDescription = "Toggle theme",
+                        size = 36.dp,
+                        iconSize = 17.dp,
+                        onClick = toggleTheme
+                    )
+                    GlassIconButton(
+                        icon = ThemeIcons.Tune,
+                        contentDescription = "Configure axes and series",
+                        size = 36.dp,
+                        iconSize = 17.dp,
+                        onClick = { showConfig = true }
+                    )
+                    GlassIconButton(
+                        icon = ThemeIcons.FolderOpen,
+                        contentDescription = "Saved datasets",
+                        size = 36.dp,
+                        iconSize = 17.dp,
+                        onClick = { showSavedDialog = true }
+                    )
+                    GlassIconButton(
+                        icon = Icons.Default.Share,
+                        contentDescription = "Export PDF",
+                        size = 36.dp,
+                        iconSize = 17.dp,
+                        onClick = { chartInstance?.let { exportEngineeringPdf(context, it, viewModel) } }
+                    )
+                }
+            }
 
-            Text(
-                text = viewModel.yAxisTitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = NocturnalGlass.onSurfaceVariant
-            )
-            EngineeringGraphView(
-                viewModel = viewModel,
-                modifier = Modifier.fillMaxWidth().height(260.dp),
-                onChartCreated = { chartInstance = it }
-            )
-            Text(
-                text = viewModel.xAxisTitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = NocturnalGlass.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+            // Pinned Panoramic Liquid Glass Chart Card
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(235.dp)
+                            .background(lc.surfaceCanvas, RoundedCornerShape(16.dp))
+                            .border(1.dp, cs.outline.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                            .padding(6.dp)
+                    ) {
+                        if (viewModel.dataPoints.isEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "No points plotted yet",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .liquidGlass(shape = CircleShape, shadowElevation = 4.dp)
+                                            .clickable {
+                                                csvImportLauncher.launch(arrayOf("text/*", "application/csv"))
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                                    ) {
+                                        Text("Import CSV", style = MaterialTheme.typography.labelMedium, color = cs.onSurface)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .background(cs.primary, CircleShape)
+                                            .clickable {
+                                                viewModel.replaceWithScannedData(
+                                                    "Current I (A)",
+                                                    listOf("Y1", "Y2"),
+                                                    listOf(
+                                                        EngineeringDataPoint(x = 0.5, yValues = listOf(1.14, 1.08)),
+                                                        EngineeringDataPoint(x = 1.0, yValues = listOf(2.16, 2.05)),
+                                                        EngineeringDataPoint(x = 1.5, yValues = listOf(3.18, 3.12)),
+                                                        EngineeringDataPoint(x = 2.0, yValues = listOf(4.20, 4.10))
+                                                    )
+                                                )
+                                                viewModel.yAxisTitle = "Voltage V (V)"
+                                                viewModel.showTrendline = true
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                                    ) {
+                                        Text("Load Sample", style = MaterialTheme.typography.labelMedium, color = cs.onPrimary)
+                                    }
+                                }
+                            }
+                        } else {
+                            EngineeringGraphView(
+                                viewModel = viewModel,
+                                modifier = Modifier.fillMaxSize(),
+                                onChartCreated = { chartInstance = it }
+                            )
+                            // Legend pills inside top-right corner
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                viewModel.seriesLabels.take(3).forEachIndexed { idx, label ->
+                                    val bg = when (idx % 3) {
+                                        0 -> cs.primaryContainer
+                                        1 -> cs.tertiaryContainer
+                                        else -> cs.secondaryContainer
+                                    }
+                                    val fg = when (idx % 3) {
+                                        0 -> cs.onPrimaryContainer
+                                        1 -> cs.onTertiaryContainer
+                                        else -> cs.onSecondaryContainer
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .background(bg.copy(alpha = 0.85f), CircleShape)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(label, fontSize = 10.sp, color = fg, maxLines = 1)
+                                    }
+                                }
+                                if (viewModel.linearFit != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(cs.secondaryContainer.copy(alpha = 0.85f), CircleShape)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Fit", fontSize = 10.sp, color = cs.onSecondaryContainer)
+                                    }
+                                }
+                            }
+                        }
+                    }
 
-            Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${viewModel.xAxisTitle} vs ${viewModel.yAxisTitle}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Pinch to zoom",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant.copy(alpha = 0.75f)
+                        )
+                    }
+                }
+            }
 
+            // Floating Linear Fit Readout Pill
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlass(shape = CircleShape, shadowElevation = 6.dp)
+                    .padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = viewModel.linearFit?.formatEquation() ?: "Toggle Linear Fit for regression equation",
+                    style = GrapherMono.Small,
+                    color = if (viewModel.linearFit != null) cs.onSurface else cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .background(
+                            if (viewModel.showTrendline) cs.secondary else cs.surfaceContainer,
+                            CircleShape
+                        )
+                        .clickable { viewModel.showTrendline = !viewModel.showTrendline }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "Linear Fit",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (viewModel.showTrendline) cs.onSecondary else cs.onSurface
+                    )
+                }
+            }
+
+            // Scrollable glass pill action strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
-                    selected = viewModel.showTrendline,
-                    onClick = { viewModel.showTrendline = !viewModel.showTrendline },
-                    label = { Text("Linear Fit") },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = NocturnalGlass.secondaryContainer,
-                        selectedLabelColor = NocturnalGlass.onSecondaryContainer
-                    )
-                )
-                AssistChip(
-                    onClick = { showSavedDialog = true },
-                    label = { Text("Saved") }
-                )
-                AssistChip(
-                    onClick = { csvImportLauncher.launch(arrayOf("text/*", "application/csv")) },
-                    label = { Text("Import CSV") }
-                )
-                AssistChip(
-                    onClick = {
-                        if (viewModel.dataPoints.isEmpty()) {
-                            Toast.makeText(context, "Add data points before exporting CSV", Toast.LENGTH_SHORT).show()
-                        } else {
-                            shareEngineeringCsv(context, viewModel)
-                        }
-                    },
-                    label = { Text("Share CSV") }
-                )
+                PlotActionPill("Import CSV", cs.onSurface) {
+                    csvImportLauncher.launch(arrayOf("text/*", "application/csv"))
+                }
+                PlotActionPill("Share CSV", cs.onSurface) {
+                    if (viewModel.dataPoints.isEmpty()) {
+                        Toast.makeText(context, "Add data points before exporting CSV", Toast.LENGTH_SHORT).show()
+                    } else {
+                        shareEngineeringCsv(context, viewModel)
+                    }
+                }
+                PlotActionPill("Save Dataset", cs.onSurface) {
+                    showSavedDialog = true
+                }
                 if (viewModel.dataPoints.isNotEmpty()) {
-                    AssistChip(
-                        onClick = { viewModel.clearAllPoints() },
-                        label = { Text("Clear") }
-                    )
-                }
-            }
-
-            viewModel.linearFit?.let { fit ->
-                Text(
-                    text = fit.formatEquation(),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = NocturnalGlass.secondary,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = xInput,
-                        onValueChange = { xInput = it },
-                        label = { Text("X (${viewModel.xAxisTitle})") },
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        colors = fieldColors
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            val x = xInput.toDoubleOrNull()
-                            val ys = yInputs.map { it.toDoubleOrNull() ?: 0.0 }
-                            if (x != null) {
-                                viewModel.addDataPoint(x, ys)
-                                xInput = ""
-                                yInputs.indices.forEach { yInputs[it] = "" }
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NocturnalGlass.primary,
-                            contentColor = NocturnalGlass.onPrimary
-                        )
-                    ) {
-                        Text("Add")
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    yInputs.indices.forEach { index ->
-                        OutlinedTextField(
-                            value = yInputs[index],
-                            onValueChange = { yInputs[index] = it },
-                            label = { Text(viewModel.seriesLabels[index]) },
-                            modifier = Modifier.width(100.dp).padding(end = 4.dp),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            colors = fieldColors
-                        )
+                    PlotActionPill("Clear", cs.error) {
+                        viewModel.clearAllPoints()
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-
-            LazyColumn(modifier = Modifier.weight(1f)) {
-                item {
+            // Lower Floating Frosted Sheet with Tabular Monospace Data Table
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(NocturnalGlass.surfaceVariant.copy(alpha = 0.5f))
-                            .padding(4.dp)
-                    ) {
-                        Text("X", modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold)
-                        viewModel.seriesLabels.forEach { label ->
-                            Text(label, modifier = Modifier.width(80.dp), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-                items(viewModel.dataPoints, key = { it.id }) { point ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(NocturnalGlass.surfaceContainerLowest.copy(alpha = 0.3f))
-                            .clickable { editingPoint = point }
-                            .padding(4.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("%.2f".format(point.x), modifier = Modifier.width(60.dp))
-                        point.yValues.forEach { y ->
-                            Text("%.2f".format(y), modifier = Modifier.width(80.dp), textAlign = TextAlign.Center)
-                        }
-                        IconButton(onClick = { editingPoint = point }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = NocturnalGlass.primary)
-                        }
-                        IconButton(onClick = { viewModel.removeDataPoint(point) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = NocturnalGlass.error)
-                        }
-                    }
-                    HorizontalDivider(color = NocturnalGlass.outlineVariant.copy(alpha = 0.3f))
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                "by Critical_Bug",
-                fontSize = 10.sp,
-                color = NocturnalGlass.onSurfaceVariant.copy(alpha = 0.3f),
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-        }
-
-        if (showConfig) {
-            AlertDialog(
-                onDismissRequest = { showConfig = false },
-                title = { Text("Configure Plot") },
-                text = {
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                        OutlinedTextField(
-                            value = viewModel.xAxisTitle,
-                            onValueChange = { viewModel.xAxisTitle = it },
-                            label = { Text("X-Axis Title") },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = fieldColors
+                        Text(
+                            text = "X",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f)
                         )
-                        OutlinedTextField(
-                            value = viewModel.yAxisTitle,
-                            onValueChange = { viewModel.yAxisTitle = it },
-                            label = { Text("Y-Axis Title") },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = fieldColors
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Text("Number of Y-Series:", color = NocturnalGlass.onSurfaceVariant)
-                        Slider(
-                            value = viewModel.numSeries.toFloat(),
-                            onValueChange = { viewModel.configureSeries(it.toInt()) },
-                            valueRange = 1f..5f,
-                            steps = 3,
-                            colors = SliderDefaults.colors(
-                                thumbColor = NocturnalGlass.primary,
-                                activeTrackColor = NocturnalGlass.primary,
-                                inactiveTrackColor = NocturnalGlass.surfaceVariant
-                            )
-                        )
-                        Text("${viewModel.numSeries} Series selected", color = NocturnalGlass.onSurfaceVariant)
-                        Spacer(Modifier.height(16.dp))
-                        Text("Series Labels:", color = NocturnalGlass.onSurfaceVariant)
-                        viewModel.seriesLabels.indices.forEach { index ->
-                            OutlinedTextField(
-                                value = viewModel.seriesLabels[index],
-                                onValueChange = { viewModel.updateSeriesLabel(index, it) },
-                                label = { Text("Series ${index + 1}") },
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                colors = fieldColors
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = { showConfig = false }) { Text("Done") }
-                }
-            )
-        }
-
-        if (showSavedDialog) {
-            var saveName by remember { mutableStateOf("") }
-            var savedNames by remember { mutableStateOf(DatasetStore.listNames(context)) }
-            AlertDialog(
-                onDismissRequest = { showSavedDialog = false },
-                title = { Text("Saved Datasets") },
-                text = {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = saveName,
-                                onValueChange = { saveName = it },
-                                label = { Text("Dataset name") },
-                                singleLine = true,
+                        viewModel.seriesLabels.forEachIndexed { i, label ->
+                            val color = when (i % 3) {
+                                0 -> cs.primary
+                                1 -> cs.tertiary
+                                else -> cs.secondary
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = color,
+                                textAlign = TextAlign.End,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Button(
-                                enabled = saveName.isNotBlank() && viewModel.dataPoints.isNotEmpty(),
-                                onClick = {
-                                    if (DatasetStore.save(context, saveName, viewModel.exportCsv())) {
-                                        Toast.makeText(context, "Saved '${saveName.trim()}'", Toast.LENGTH_SHORT).show()
-                                        saveName = ""
-                                        savedNames = DatasetStore.listNames(context)
-                                    }
-                                }
-                            ) {
-                                Text("Save")
-                            }
                         }
-                        HorizontalDivider()
-                        if (savedNames.isEmpty()) {
+                        Spacer(Modifier.width(72.dp))
+                    }
+                    HorizontalDivider(color = cs.outline.copy(alpha = 0.3f))
+
+                    if (viewModel.dataPoints.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                "No saved datasets yet. Enter a name above to save your current table.",
+                                text = "Tap + Add to enter coordinates",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = NocturnalGlass.onSurfaceVariant
+                                color = cs.onSurfaceVariant
                             )
-                        } else {
-                            savedNames.forEach { name ->
+                        }
+                    } else {
+                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            items(viewModel.dataPoints, key = { it.id }) { point ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
-                                            val csv = DatasetStore.load(context, name)
-                                            if (csv != null && viewModel.importCsv(csv)) {
-                                                Toast.makeText(context, "Loaded '$name'", Toast.LENGTH_SHORT).show()
-                                                showConfig = false
-                                                showSavedDialog = false
-                                            }
-                                        }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        .clickable { editingPoint = point }
+                                        .padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                                    IconButton(onClick = {
-                                        DatasetStore.delete(context, name)
-                                        savedNames = DatasetStore.listNames(context)
-                                    }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete $name", tint = NocturnalGlass.error)
+                                    Text(
+                                        text = "%.2f".format(point.x),
+                                        style = GrapherMono.Medium,
+                                        color = cs.onSurface,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    point.yValues.forEach { y ->
+                                        Text(
+                                            text = "%.2f".format(y),
+                                            style = GrapherMono.Medium,
+                                            color = cs.onSurface,
+                                            textAlign = TextAlign.End,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row {
+                                        IconButton(
+                                            onClick = { editingPoint = point },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Edit",
+                                                tint = cs.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.removeDataPoint(point) },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "Delete",
+                                                tint = cs.error,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
-                                HorizontalDivider(color = NocturnalGlass.outlineVariant.copy(alpha = 0.2f))
+                                HorizontalDivider(color = cs.outline.copy(alpha = 0.2f))
                             }
+                            item { Spacer(Modifier.height(64.dp)) }
                         }
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showSavedDialog = false }) { Text("Close") }
-                }
-            )
-        }
-
-        editingPoint?.let { point ->
-            var editX by remember(point.id) { mutableStateOf(point.x.toString()) }
-            val editYs = remember(point.id) {
-                mutableStateListOf<String>().apply {
-                    repeat(viewModel.numSeries) { i -> add(point.yValues.getOrElse(i) { 0.0 }.toString()) }
                 }
             }
-            AlertDialog(
-                onDismissRequest = { editingPoint = null },
-                title = { Text("Edit Data Point") },
-                text = {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+        }
+
+        // Glowing Liquid-Primary Floating "+ Add" capsule anchored above nav dock
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 20.dp, bottom = 104.dp)
+                .shadow(14.dp, CircleShape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
+                .background(cs.primary, CircleShape)
+                .clickable { showAddSheet = true }
+                .padding(horizontal = 18.dp, vertical = 12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(18.dp))
+                Text("Add", style = MaterialTheme.typography.labelLarge, color = cs.onPrimary)
+            }
+        }
+    }
+
+    // Liquid Glass Bottom Sheet for Adding a Data Point
+    if (showAddSheet) {
+        var newX by remember { mutableStateOf("") }
+        val newYs = remember(viewModel.numSeries) {
+            mutableStateListOf<String>().apply { repeat(viewModel.numSeries) { add("") } }
+        }
+        ModalBottomSheet(
+            onDismissRequest = { showAddSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = cs.surface.copy(alpha = 0.94f),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("Add Data Point", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newX,
+                        onValueChange = { newX = it },
+                        label = { Text("X") },
+                        textStyle = GrapherMono.Medium,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    newYs.indices.forEach { i ->
                         OutlinedTextField(
-                            value = editX,
-                            onValueChange = { editX = it },
-                            label = { Text("X (${viewModel.xAxisTitle})") },
+                            value = newYs[i],
+                            onValueChange = { newYs[i] = it },
+                            label = { Text(viewModel.seriesLabels.getOrElse(i) { "Y${i + 1}" }) },
+                            textStyle = GrapherMono.Medium,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Button(
+                    onClick = {
+                        val x = newX.toDoubleOrNull()
+                        if (x != null) {
+                            viewModel.addDataPoint(x, newYs.map { it.toDoubleOrNull() ?: 0.0 })
+                            showAddSheet = false
+                        } else {
+                            Toast.makeText(context, "Enter a valid number for X", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text("Save Point", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+
+    if (showConfig) {
+        AlertDialog(
+            onDismissRequest = { showConfig = false },
+            containerColor = cs.surface,
+            title = { Text("Configure Plot") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = viewModel.xAxisTitle,
+                        onValueChange = { viewModel.xAxisTitle = it },
+                        label = { Text("X-Axis Title") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = viewModel.yAxisTitle,
+                        onValueChange = { viewModel.yAxisTitle = it },
+                        label = { Text("Y-Axis Title") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text("Y-Series: ${viewModel.numSeries}", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    Slider(
+                        value = viewModel.numSeries.toFloat(),
+                        onValueChange = { viewModel.configureSeries(it.toInt()) },
+                        valueRange = 1f..5f,
+                        steps = 3
+                    )
+                    viewModel.seriesLabels.indices.forEach { index ->
+                        OutlinedTextField(
+                            value = viewModel.seriesLabels[index],
+                            onValueChange = { viewModel.updateSeriesLabel(index, it) },
+                            label = { Text("Series ${index + 1}") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showConfig = false }, shape = CircleShape) { Text("Done") }
+            }
+        )
+    }
+
+    if (showSavedDialog) {
+        var saveName by remember { mutableStateOf("") }
+        var savedNames by remember { mutableStateOf(DatasetStore.listNames(context)) }
+        AlertDialog(
+            onDismissRequest = { showSavedDialog = false },
+            containerColor = cs.surface,
+            title = { Text("Saved Datasets") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = saveName,
+                            onValueChange = { saveName = it },
+                            label = { Text("Dataset name") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            enabled = saveName.isNotBlank() && viewModel.dataPoints.isNotEmpty(),
+                            shape = CircleShape,
+                            onClick = {
+                                if (DatasetStore.save(context, saveName, viewModel.exportCsv())) {
+                                    Toast.makeText(context, "Saved '${saveName.trim()}'", Toast.LENGTH_SHORT).show()
+                                    saveName = ""
+                                    savedNames = DatasetStore.listNames(context)
+                                }
+                            }
+                        ) {
+                            Text("Save")
+                        }
+                    }
+                    HorizontalDivider()
+                    if (savedNames.isEmpty()) {
+                        Text(
+                            "No saved datasets yet. Enter a name above to save your current table.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    } else {
+                        savedNames.forEach { name ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val csv = DatasetStore.load(context, name)
+                                        if (csv != null && viewModel.importCsv(csv)) {
+                                            Toast.makeText(context, "Loaded '$name'", Toast.LENGTH_SHORT).show()
+                                            showSavedDialog = false
+                                        }
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                                IconButton(onClick = {
+                                    DatasetStore.delete(context, name)
+                                    savedNames = DatasetStore.listNames(context)
+                                }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete $name", tint = cs.error)
+                                }
+                            }
+                            HorizontalDivider(color = cs.outline.copy(alpha = 0.2f))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSavedDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    editingPoint?.let { point ->
+        var editX by remember(point.id) { mutableStateOf(point.x.toString()) }
+        val editYs = remember(point.id) {
+            mutableStateListOf<String>().apply {
+                repeat(viewModel.numSeries) { i -> add(point.yValues.getOrElse(i) { 0.0 }.toString()) }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { editingPoint = null },
+            containerColor = cs.surface,
+            title = { Text("Edit Data Point") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = editX,
+                        onValueChange = { editX = it },
+                        label = { Text("X (${viewModel.xAxisTitle})") },
+                        textStyle = GrapherMono.Medium,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                    editYs.indices.forEach { i ->
+                        OutlinedTextField(
+                            value = editYs[i],
+                            onValueChange = { editYs[i] = it },
+                            label = { Text(viewModel.seriesLabels.getOrElse(i) { "Series ${i + 1}" }) },
+                            textStyle = GrapherMono.Medium,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true
                         )
-                        editYs.indices.forEach { i ->
-                            OutlinedTextField(
-                                value = editYs[i],
-                                onValueChange = { editYs[i] = it },
-                                label = { Text(viewModel.seriesLabels.getOrElse(i) { "Series ${i + 1}" }) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true
-                            )
-                        }
                     }
-                },
-                confirmButton = {
-                    Button(onClick = {
+                }
+            },
+            confirmButton = {
+                Button(
+                    shape = CircleShape,
+                    onClick = {
                         val nx = editX.toDoubleOrNull()
                         if (nx != null) {
                             viewModel.updateDataPoint(point.id, nx, editYs.map { it.toDoubleOrNull() ?: 0.0 })
                         }
                         editingPoint = null
-                    }) { Text("Save") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { editingPoint = null }) { Text("Cancel") }
-                }
-            )
-        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingPoint = null }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PlotActionPill(label: String, textColor: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .liquidGlass(shape = CircleShape, shadowElevation = 4.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = textColor,
+            maxLines = 1
+        )
     }
 }
 
@@ -536,9 +770,19 @@ fun EngineeringGraphView(
     modifier: Modifier = Modifier,
     onChartCreated: (LineChart) -> Unit = {}
 ) {
-    val bgColor = NocturnalGlass.surfaceContainerLowest.toArgb()
-    val textColor = NocturnalGlass.onSurfaceVariant.toArgb()
-    val gridColor = NocturnalGlass.outlineVariant.copy(alpha = 0.5f).toArgb()
+    val cs = MaterialTheme.colorScheme
+    val lc = LiquidColors
+    val bgColor = lc.surfaceCanvas.toArgb()
+    val textColor = cs.onSurfaceVariant.toArgb()
+    val gridColor = cs.outline.copy(alpha = 0.45f).toArgb()
+    val seriesColors = listOf(
+        cs.primary.toArgb(),
+        cs.tertiary.toArgb(),
+        cs.secondary.toArgb(),
+        cs.error.toArgb(),
+        Color(0xFFFCD34D).toArgb()
+    )
+    val fitColor = cs.secondary.toArgb()
 
     AndroidView(
         factory = { context ->
@@ -546,10 +790,10 @@ fun EngineeringGraphView(
                 description.isEnabled = false
                 setTouchEnabled(true)
                 setPinchZoom(true)
-                legend.isEnabled = true
-                legend.verticalAlignment = Legend.LegendVerticalAlignment.TOP
-                legend.horizontalAlignment = Legend.LegendHorizontalAlignment.RIGHT
+                legend.isEnabled = false
                 xAxis.position = XAxis.XAxisPosition.BOTTOM
+                xAxis.enableGridDashedLine(6f, 6f, 0f)
+                axisLeft.enableGridDashedLine(6f, 6f, 0f)
                 axisRight.isEnabled = false
                 onChartCreated(this)
             }
@@ -557,13 +801,12 @@ fun EngineeringGraphView(
         modifier = modifier,
         update = { chart ->
             chart.setBackgroundColor(bgColor)
-            chart.legend.textColor = textColor
             chart.xAxis.textColor = textColor
             chart.xAxis.gridColor = gridColor
-            chart.xAxis.axisLineColor = gridColor
+            chart.xAxis.axisLineColor = textColor
             chart.axisLeft.textColor = textColor
             chart.axisLeft.gridColor = gridColor
-            chart.axisLeft.axisLineColor = gridColor
+            chart.axisLeft.axisLineColor = textColor
 
             val dataPoints = viewModel.dataPoints
             val seriesLabels = viewModel.seriesLabels
@@ -571,20 +814,18 @@ fun EngineeringGraphView(
                 chart.clear()
                 return@AndroidView
             }
-            chart.xAxis.setDrawLabels(true)
             val dataSets = mutableListOf<ILineDataSet>()
-            val colors = ColorTemplate.MATERIAL_COLORS.toList()
             val numSeriesInPoints = dataPoints.firstOrNull()?.yValues?.size ?: 0
             for (i in 0 until numSeriesInPoints) {
                 val entries = dataPoints.map { point ->
                     Entry(point.x.toFloat(), point.yValues.getOrElse(i) { 0.0 }.toFloat())
                 }
+                val color = seriesColors[i % seriesColors.size]
                 val dataSet = LineDataSet(entries, seriesLabels.getOrElse(i) { "Series ${i + 1}" }).apply {
-                    val color = colors[i % colors.size]
                     this.color = color
                     setCircleColor(color)
-                    lineWidth = 2f
-                    circleRadius = 3f
+                    lineWidth = 2.4f
+                    circleRadius = 3.5f
                     setDrawValues(false)
                 }
                 dataSets.add(dataSet)
@@ -596,9 +837,8 @@ fun EngineeringGraphView(
                     Entry(minX.toFloat(), fit.predict(minX).toFloat()),
                     Entry(maxX.toFloat(), fit.predict(maxX).toFloat())
                 )
-                val trendColor = android.graphics.Color.parseColor("#4FDBC8")
-                val trendSet = LineDataSet(trendEntries, "Linear Fit (R²=${"%.3f".format(fit.rSquared)})").apply {
-                    color = trendColor
+                val trendSet = LineDataSet(trendEntries, "Linear Fit").apply {
+                    color = fitColor
                     setDrawCircles(false)
                     lineWidth = 2f
                     enableDashedLine(12f, 8f, 0f)
@@ -690,7 +930,7 @@ fun exportEngineeringPdf(context: Context, chart: LineChart, viewModel: Engineer
             paint.textSize = 12f
             paint.color = android.graphics.Color.GRAY
             paint.textAlign = Paint.Align.RIGHT
-            canvas1.drawText("by Critical_bug", pageWidth - margin, pageHeight - margin, paint)
+            canvas1.drawText("by Critical Bug", pageWidth - margin, pageHeight - margin, paint)
             pdfDocument.finishPage(page1)
 
             var dataIndex = 0

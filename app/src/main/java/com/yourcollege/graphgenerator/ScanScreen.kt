@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package com.yourcollege.graphgenerator
 
 import android.Manifest
@@ -9,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -31,42 +30,33 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -79,12 +69,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -105,12 +101,12 @@ class ScanViewModel : ViewModel() {
     var isParsing by mutableStateOf(false)
         private set
     var isFrozen by mutableStateOf(false)
+    var torchOn by mutableStateOf(false)
     var statusMessage by mutableStateOf("Align a numeric table to the camera")
         private set
 
     private val stabilizer = TableParser.Stabilizer(requiredFrames = 3)
-    private val recognizer =
-        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     fun clearPoints() {
         stabilizer.reset()
@@ -121,11 +117,7 @@ class ScanViewModel : ViewModel() {
 
     fun toggleFreeze() {
         isFrozen = !isFrozen
-        statusMessage = if (isFrozen) {
-            "Frame frozen — tap any row to edit"
-        } else {
-            "Live scanning resumed"
-        }
+        statusMessage = if (isFrozen) "Frame frozen — tap any row to edit" else "Live scanning resumed"
     }
 
     fun updatePoint(id: String, newX: Double, newY: Double) {
@@ -174,11 +166,7 @@ class ScanViewModel : ViewModel() {
             }
     }
 
-    fun recognizeStatic(
-        image: InputImage,
-        frameWidth: Int,
-        frameHeight: Int
-    ) {
+    fun recognizeStatic(image: InputImage, frameWidth: Int, frameHeight: Int) {
         isParsing = true
         isFrozen = true
         statusMessage = "Analyzing selected image…"
@@ -222,9 +210,14 @@ fun ScanScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val cs = MaterialTheme.colorScheme
+    val lc = LiquidColors
+    val (isDark, toggleTheme) = LocalThemeToggle.current
+
     val bgExecutor = remember { Executors.newSingleThreadExecutor() }
     var hasPermission by remember { mutableStateOf(false) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
     var editingPoint by remember { mutableStateOf<DataPoint?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -247,6 +240,10 @@ fun ScanScreen(
 
     DisposableEffect(bgExecutor) {
         onDispose { bgExecutor.shutdown() }
+    }
+
+    LaunchedEffect(viewModel.torchOn, boundCamera) {
+        boundCamera?.cameraControl?.enableTorch(viewModel.torchOn)
     }
 
     LaunchedEffect(Unit) {
@@ -289,322 +286,357 @@ fun ScanScreen(
                         analyzing.set(false)
                         return@setAnalyzer
                     }
-                    val image = InputImage.fromMediaImage(
-                        mediaImage,
-                        proxy.imageInfo.rotationDegrees
-                    )
+                    val image = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
                     viewModel.recognizeLive(image, proxy.width, proxy.height) {
                         proxy.close()
                         analyzing.set(false)
                     }
                 }
 
-                val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
                 cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, analysis)
+                boundCamera = cameraProvider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview,
+                    analysis
+                )
             } catch (e: Exception) {
                 Toast.makeText(context, "Camera error: ${e.message}", Toast.LENGTH_LONG).show()
             }
         }, ContextCompat.getMainExecutor(context))
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0),
-                title = { Text("Scan Graph Data") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    val (isDark, toggleTheme) = LocalThemeToggle.current
-                    IconButton(onClick = toggleTheme) {
-                        Icon(
-                            imageVector = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
-                            contentDescription = if (isDark) "Switch to light theme" else "Switch to dark theme"
-                        )
-                    }
-                    if (viewModel.parsedPoints.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.clearPoints() }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Clear")
-                        }
-                    }
-                }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+            .padding(top = 12.dp, bottom = 104.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Minimal Floating Header + LIVE/FROZEN status pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Scan Data",
+                style = MaterialTheme.typography.headlineMedium,
+                color = cs.onBackground
             )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val badgeColor = if (viewModel.isFrozen) cs.secondary else cs.error
+                Row(
+                    modifier = Modifier
+                        .liquidGlass(shape = CircleShape, shadowElevation = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(modifier = Modifier.size(7.dp).background(badgeColor, CircleShape))
+                    Text(
+                        text = if (viewModel.isFrozen) "FROZEN" else "LIVE",
+                        style = GrapherMono.Small,
+                        fontSize = 11.sp,
+                        color = cs.onSurface
+                    )
+                }
+                if (viewModel.parsedPoints.isNotEmpty()) {
+                    GlassIconButton(
+                        icon = Icons.Default.Delete,
+                        contentDescription = "Clear scanned points",
+                        size = 36.dp,
+                        iconSize = 17.dp,
+                        tint = cs.error,
+                        onClick = { viewModel.clearPoints() }
+                    )
+                }
+                GlassIconButton(
+                    icon = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
+                    contentDescription = "Toggle theme",
+                    size = 36.dp,
+                    iconSize = 17.dp,
+                    onClick = toggleTheme
+                )
+            }
         }
-    ) { padding ->
-        Column(
+
+        // Camera Viewfinder with Dimmed Mask + Glowing L-Shaped Optical Brackets
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .fillMaxWidth()
+                .height(235.dp)
+                .shadow(14.dp, RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(28.dp))
+                .background(lc.surfaceCanvas)
         ) {
             if (hasPermission) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1.15f)
-                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
-                ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PreviewView(ctx).also { previewView = it }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    // Clean L-shaped corner brackets + animated scan line
-                    val bracketColor = NocturnalGlass.primary
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp)
-                    ) {
-                        val scanLineTransition = rememberInfiniteTransition(label = "scanLine")
-                        val scannerFraction by scanLineTransition.animateFloat(
-                            initialValue = 0.08f,
-                            targetValue = 0.92f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(2200, easing = LinearEasing),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "scannerFraction"
-                        )
-                        val scannerY = maxHeight * scannerFraction
-
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val len = 28.dp.toPx()
-                            val stroke = 3.dp.toPx()
-                            val w = size.width
-                            val h = size.height
-                            // Top-left
-                            drawLine(bracketColor, Offset(0f, 0f), Offset(len, 0f), stroke, StrokeCap.Round)
-                            drawLine(bracketColor, Offset(0f, 0f), Offset(0f, len), stroke, StrokeCap.Round)
-                            // Top-right
-                            drawLine(bracketColor, Offset(w, 0f), Offset(w - len, 0f), stroke, StrokeCap.Round)
-                            drawLine(bracketColor, Offset(w, 0f), Offset(w, len), stroke, StrokeCap.Round)
-                            // Bottom-left
-                            drawLine(bracketColor, Offset(0f, h), Offset(len, h), stroke, StrokeCap.Round)
-                            drawLine(bracketColor, Offset(0f, h), Offset(0f, h - len), stroke, StrokeCap.Round)
-                            // Bottom-right
-                            drawLine(bracketColor, Offset(w, h), Offset(w - len, h), stroke, StrokeCap.Round)
-                            drawLine(bracketColor, Offset(w, h), Offset(w, h - len), stroke, StrokeCap.Round)
-                        }
-
-                        // LIVE / FROZEN pill positioned cleanly away from corner bracket
-                        val badgeColor = if (viewModel.isFrozen) NocturnalGlass.secondary else NocturnalGlass.error
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 12.dp, end = 12.dp)
-                                .background(
-                                    NocturnalGlass.surfaceContainerLowest.copy(alpha = 0.78f),
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .border(1.dp, badgeColor, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .background(badgeColor, RoundedCornerShape(4.dp))
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    text = if (viewModel.isFrozen) "FROZEN" else "LIVE",
-                                    color = badgeColor,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        if (!viewModel.isFrozen) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .offset(y = scannerY)
-                                    .height(2.dp)
-                                    .background(NocturnalGlass.secondary.copy(alpha = 0.85f))
-                                    .shadow(4.dp, RoundedCornerShape(1.dp))
-                            )
-                        }
-                    }
-                }
+                AndroidView(
+                    factory = { ctx -> PreviewView(ctx).also { previewView = it } },
+                    modifier = Modifier.fillMaxSize()
+                )
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .padding(16.dp)
-                        .background(NocturnalGlass.surfaceContainerLow, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        "Camera permission denied — you can still import a table photo below.",
-                        color = NocturnalGlass.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
+                        text = "Camera permission denied — tap Import Photo below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(24.dp)
                     )
                 }
             }
 
-            // Camera / Import controls
+            // Dimmed vignette border outside the scanning frame
+            val maskColor = Color(0x99050814)
+            val bracketColor = cs.secondary
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val scanBeam by rememberInfiniteTransition(label = "beam").animateFloat(
+                    initialValue = 0.14f,
+                    targetValue = 0.86f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(2400, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "beamY"
+                )
+                val beamOffset = maxHeight * scanBeam
+
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val m = 16.dp.toPx()
+                    val stroke = 3.dp.toPx()
+                    val len = 26.dp.toPx()
+                    val w = size.width
+                    val h = size.height
+                    // Dimmed strips outside viewfinder window
+                    drawRect(maskColor, Offset.Zero, Size(w, m))
+                    drawRect(maskColor, Offset(0f, h - m), Size(w, m))
+                    drawRect(maskColor, Offset(0f, m), Size(m, h - 2 * m))
+                    drawRect(maskColor, Offset(w - m, m), Size(m, h - 2 * m))
+
+                    // Subtle L-shaped corner brackets
+                    drawLine(bracketColor, Offset(m, m), Offset(m + len, m), stroke, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(m, m), Offset(m, m + len), stroke, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(w - m, m), Offset(w - m - len, m), stroke, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(w - m, m), Offset(w - m, m + len), stroke, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(m, h - m), Offset(m + len, h - m), stroke, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(m, h - m), Offset(m, h - m - len), stroke, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(w - m, h - m), Offset(w - m - len, h - m), stroke, StrokeCap.Round)
+                    drawLine(bracketColor, Offset(w - m, h - m), Offset(w - m, h - m - len), stroke, StrokeCap.Round)
+                }
+
+                if (hasPermission && !viewModel.isFrozen) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .offset(y = beamOffset)
+                            .height(3.dp)
+                            .shadow(10.dp, CircleShape, ambientColor = cs.secondary, spotColor = cs.secondary)
+                            .background(cs.secondary, CircleShape)
+                    )
+                }
+            }
+        }
+
+        // Detached Floating Liquid Glass 3-Button Control Dock
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlass(shape = CircleShape, shadowElevation = 8.dp)
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { viewModel.toggleFreeze() },
-                    modifier = Modifier.weight(1f),
-                    enabled = hasPermission
-                ) {
-                    Text(if (viewModel.isFrozen) "Resume Live" else "Freeze Frame")
-                }
-                Button(
-                    onClick = {
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .clickable {
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NocturnalGlass.secondary,
-                        contentColor = NocturnalGlass.onSecondary
-                    )
-                ) {
-                    Text("Import Photo")
-                }
+                    }
+                    .padding(vertical = 9.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(ThemeIcons.Photo, contentDescription = null, tint = cs.onSurface, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Import", style = MaterialTheme.typography.labelSmall, color = cs.onSurface, maxLines = 1)
             }
 
-            AssistChip(
-                onClick = { },
-                label = {
-                    Text(
-                        if (viewModel.isParsing) "Scanning…" else viewModel.statusMessage,
-                        maxLines = 2
-                    )
-                },
-                modifier = Modifier.padding(horizontal = 12.dp),
-                colors = AssistChipDefaults.assistChipColors(
-                    containerColor = NocturnalGlass.surfaceContainerLow.copy(alpha = 0.6f),
-                    labelColor = NocturnalGlass.onSurfaceVariant
-                )
-            )
-
-            if (viewModel.parsedPoints.isNotEmpty()) {
-                val table = viewModel.parsedTable
+            Row(
+                modifier = Modifier
+                    .weight(1.2f)
+                    .shadow(8.dp, CircleShape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
+                    .background(cs.primary, CircleShape)
+                    .clickable(enabled = hasPermission) { viewModel.toggleFreeze() }
+                    .padding(vertical = 9.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(ThemeIcons.Pause, contentDescription = null, tint = cs.onPrimary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    text = if (table != null) {
-                        "Detected ${table.rowCount} x ${table.columnCount} grid — ${viewModel.parsedPoints.size} point(s)"
-                    } else {
-                        "Detected ${viewModel.parsedPoints.size} point(s)"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = NocturnalGlass.onSurface,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    text = if (viewModel.isFrozen) "Resume" else "Freeze",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
                 )
+            }
 
-                if (table != null && table.headers.isNotEmpty()) {
-                    Text(
-                        text = "Headers: ${table.headers.filter { it.isNotBlank() }.joinToString(" | ")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NocturnalGlass.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                }
-
-                GraphView(
-                    dataPoints = viewModel.parsedPoints,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(230.dp)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(if (viewModel.torchOn) cs.secondaryContainer.copy(alpha = 0.7f) else Color.Transparent, CircleShape)
+                    .clickable(enabled = hasPermission) { viewModel.torchOn = !viewModel.torchOn }
+                    .padding(vertical = 9.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    ThemeIcons.Torch,
+                    contentDescription = null,
+                    tint = if (viewModel.torchOn) cs.onSecondaryContainer else cs.onSurface,
+                    modifier = Modifier.size(16.dp)
                 )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "Torch",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (viewModel.torchOn) cs.onSecondaryContainer else cs.onSurface,
+                    maxLines = 1
+                )
+            }
+        }
 
-                Button(
-                    onClick = {
-                        val (xTitle, labels, pts) = viewModel.buildEngineeringPayload()
-                        engineeringViewModel.replaceWithScannedData(xTitle, labels, pts)
-                        Toast.makeText(context, "Sent ${pts.size} point(s) to Multi-Plot", Toast.LENGTH_SHORT).show()
-                        navController.navigate("engineering_plot") {
-                            popUpTo("menu") { inclusive = false }
-                            launchSingleTop = true
+        // Subtle Frosted Status Pill
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .liquidGlass(shape = CircleShape, fillColor = lc.glassFillSoft, shadowElevation = 3.dp)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = if (viewModel.isParsing) "Scanning…" else viewModel.statusMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+
+        // Rising Frosted Results Sheet when points are captured
+        if (viewModel.parsedPoints.isNotEmpty()) {
+            val table = viewModel.parsedTable
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                fillColor = lc.glassFillStrong,
+                contentPadding = PaddingValues(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = if (table != null) {
+                                    "${table.rowCount} × ${table.columnCount} Grid · ${viewModel.parsedPoints.size} points"
+                                } else {
+                                    "${viewModel.parsedPoints.size} point(s)"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = cs.onSurface
+                            )
+                            if (table != null && table.headers.any { it.isNotBlank() }) {
+                                Text(
+                                    text = table.headers.filter { it.isNotBlank() }.joinToString(" | "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NocturnalGlass.primary,
-                        contentColor = NocturnalGlass.onPrimary
-                    )
-                ) {
-                    Text("Send ${viewModel.parsedPoints.size} Points to Multi-Plot")
-                }
+                        // Compact live mini-plot sparkline
+                        MiniPlotPreview(
+                            points = viewModel.parsedPoints,
+                            modifier = Modifier.size(width = 88.dp, height = 30.dp)
+                        )
+                    }
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp),
-                    contentPadding = PaddingValues(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(viewModel.parsedPoints, key = { it.id }) { point ->
-                        Card(
+                    // Editable table container
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(lc.glassFillSoft, RoundedCornerShape(16.dp))
+                            .border(1.dp, cs.outline.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { editingPoint = point },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = NocturnalGlass.surfaceContainerLowest.copy(alpha = 0.6f)
-                            )
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Text("X", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                            Text("Y", style = MaterialTheme.typography.labelSmall, color = cs.primary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(72.dp))
+                        }
+                        HorizontalDivider(color = cs.outline.copy(alpha = 0.3f))
+                        viewModel.parsedPoints.forEach { point ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .clickable { editingPoint = point }
+                                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("%.3f".format(point.x), color = NocturnalGlass.onSurface)
-                                Text("%.3f".format(point.y), color = NocturnalGlass.onSurface)
-                                Row {
-                                    IconButton(onClick = { editingPoint = point }) {
-                                        Icon(
-                                            Icons.Default.Edit,
-                                            contentDescription = "Edit point",
-                                            tint = NocturnalGlass.primary
-                                        )
-                                    }
-                                    IconButton(onClick = { viewModel.removePoint(point.id) }) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = "Delete point",
-                                            tint = NocturnalGlass.error
-                                        )
-                                    }
+                                Text("%.2f".format(point.x), style = GrapherMono.Small, color = cs.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                Text("%.2f".format(point.y), style = GrapherMono.Small, color = cs.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { editingPoint = point }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = cs.primary, modifier = Modifier.size(15.dp))
+                                }
+                                IconButton(onClick = { viewModel.removePoint(point.id) }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = cs.error, modifier = Modifier.size(15.dp))
                                 }
                             }
+                            HorizontalDivider(color = cs.outline.copy(alpha = 0.2f))
                         }
+                    }
+
+                    Button(
+                        onClick = {
+                            val (xTitle, labels, pts) = viewModel.buildEngineeringPayload()
+                            engineeringViewModel.replaceWithScannedData(xTitle, labels, pts)
+                            Toast.makeText(context, "Sent ${pts.size} point(s) to Multi-Plot", Toast.LENGTH_SHORT).show()
+                            navController.navigate("engineering_plot") {
+                                popUpTo("menu") { inclusive = false }
+                                launchSingleTop = true
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .shadow(12.dp, CircleShape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
+                    ) {
+                        Text(
+                            text = "Send ${viewModel.parsedPoints.size} Points to Multi-Plot",
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                "by Critical_Bug",
-                fontSize = 10.sp,
-                color = NocturnalGlass.onSurfaceVariant.copy(alpha = 0.3f),
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-            Spacer(Modifier.height(12.dp))
         }
     }
 
@@ -613,6 +645,7 @@ fun ScanScreen(
         var editY by remember(point.id) { mutableStateOf(point.y.toString()) }
         AlertDialog(
             onDismissRequest = { editingPoint = null },
+            containerColor = cs.surface,
             title = { Text("Edit Scanned Point") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -620,6 +653,7 @@ fun ScanScreen(
                         value = editX,
                         onValueChange = { editX = it },
                         label = { Text("X") },
+                        textStyle = GrapherMono.Medium,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true
                     )
@@ -627,26 +661,56 @@ fun ScanScreen(
                         value = editY,
                         onValueChange = { editY = it },
                         label = { Text("Y") },
+                        textStyle = GrapherMono.Medium,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val nx = editX.toDoubleOrNull()
-                    val ny = editY.toDoubleOrNull()
-                    if (nx != null && ny != null) {
-                        viewModel.updatePoint(point.id, nx, ny)
+                Button(
+                    shape = CircleShape,
+                    onClick = {
+                        val nx = editX.toDoubleOrNull()
+                        val ny = editY.toDoubleOrNull()
+                        if (nx != null && ny != null) {
+                            viewModel.updatePoint(point.id, nx, ny)
+                        }
+                        editingPoint = null
                     }
-                    editingPoint = null
-                }) {
-                    Text("Save")
-                }
+                ) { Text("Save") }
             },
             dismissButton = {
                 TextButton(onClick = { editingPoint = null }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun MiniPlotPreview(points: List<DataPoint>, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    Canvas(modifier = modifier) {
+        if (points.size < 2) return@Canvas
+        val sorted = points.sortedBy { it.x }
+        val minX = sorted.first().x
+        val maxX = sorted.last().x.takeIf { it > minX } ?: (minX + 1.0)
+        val minY = sorted.minOf { it.y }
+        val maxY = sorted.maxOf { it.y }.takeIf { it > minY } ?: (minY + 1.0)
+        val pad = 4f
+        val w = size.width - 2 * pad
+        val h = size.height - 2 * pad
+        val path = Path()
+        sorted.forEachIndexed { idx, p ->
+            val px = pad + ((p.x - minX) / (maxX - minX)).toFloat() * w
+            val py = pad + h - ((p.y - minY) / (maxY - minY)).toFloat() * h
+            if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        drawPath(path, cs.secondary, style = Stroke(3.5f, cap = StrokeCap.Round))
+        sorted.forEach { p ->
+            val px = pad + ((p.x - minX) / (maxX - minX)).toFloat() * w
+            val py = pad + h - ((p.y - minY) / (maxY - minY)).toFloat() * h
+            drawCircle(cs.primary, radius = 4f, center = Offset(px, py))
+        }
     }
 }

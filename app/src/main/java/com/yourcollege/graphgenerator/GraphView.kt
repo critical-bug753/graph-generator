@@ -1,5 +1,6 @@
 package com.yourcollege.graphgenerator
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -21,10 +22,12 @@ fun GraphView(
     yMax: Float? = null,
     onChartCreated: (LineChart) -> Unit = {}
 ) {
-    val bgColor = NocturnalGlass.surfaceContainerLowest.toArgb()
-    val textColor = NocturnalGlass.onSurfaceVariant.toArgb()
-    val gridColor = NocturnalGlass.outlineVariant.toArgb()
-    val primaryColor = NocturnalGlass.primary.toArgb()
+    val cs = MaterialTheme.colorScheme
+    val bgColor = LiquidColors.surfaceCanvas.toArgb()
+    val textColor = cs.onSurfaceVariant.toArgb()
+    val gridColor = cs.outline.copy(alpha = 0.45f).toArgb()
+    val primaryColor = cs.primary.toArgb()
+    val ghostColor = cs.tertiary.toArgb()
 
     AndroidView(
         factory = { context ->
@@ -35,15 +38,14 @@ fun GraphView(
                 isDragEnabled = true
                 isScaleXEnabled = true
                 isScaleYEnabled = true
-
                 xAxis.setDrawGridLines(true)
+                xAxis.enableGridDashedLine(6f, 6f, 0f)
                 axisLeft.setDrawGridLines(true)
+                axisLeft.enableGridDashedLine(6f, 6f, 0f)
                 axisRight.isEnabled = false
                 axisLeft.setDrawAxisLine(true)
                 xAxis.setDrawAxisLine(true)
-
                 setScaleMinima(1f, 1f)
-
                 onChartCreated(this)
             }
         },
@@ -55,8 +57,8 @@ fun GraphView(
             chart.axisLeft.setTextColor(textColor)
             chart.xAxis.setGridColor(gridColor)
             chart.axisLeft.setGridColor(gridColor)
-            chart.axisLeft.axisLineColor = gridColor
-            chart.xAxis.axisLineColor = gridColor
+            chart.axisLeft.axisLineColor = textColor
+            chart.xAxis.axisLineColor = textColor
 
             val dataSets = mutableListOf<ILineDataSet>()
 
@@ -77,7 +79,7 @@ fun GraphView(
             if (ghostPoints.isNotEmpty()) {
                 val ghostEntries = ghostPoints.map { Entry(it.x.toFloat(), it.y.toFloat()) }.sortedBy { it.x }
                 val ghostDataSet = LineDataSet(ghostEntries, "Ghost Graph").apply {
-                    color = gridColor
+                    color = ghostColor
                     setDrawCircles(false)
                     lineWidth = 2f
                     enableDashedLine(10f, 10f, 0f)
