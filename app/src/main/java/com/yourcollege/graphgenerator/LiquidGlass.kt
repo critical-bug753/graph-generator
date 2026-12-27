@@ -1,5 +1,6 @@
 package com.yourcollege.graphgenerator
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
@@ -30,9 +31,11 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -61,10 +64,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -76,7 +81,10 @@ import androidx.compose.ui.util.lerp
 import com.styropyr0.prismal.PrismalBackdrop
 import com.styropyr0.prismal.PrismalGlass
 import com.styropyr0.prismal.PrismalGlassPipeline
+import com.styropyr0.prismal.components.LocalPrismalBottomTabHighlightedIndex
 import com.styropyr0.prismal.components.LocalPrismalParentGlassLayer
+import com.styropyr0.prismal.components.PrismalGlassBottomTab
+import com.styropyr0.prismal.components.PrismalGlassBottomTabs
 import com.styropyr0.prismal.depth.PrismalDepthInset
 import com.styropyr0.prismal.depth.PrismalDepthShadow
 import com.styropyr0.prismal.drawPrismalGlass
@@ -659,67 +667,114 @@ fun FloatingGlassNavDock(
 ) {
     val lc = LiquidColors
     val cs = MaterialTheme.colorScheme
+    val isDark = lc.isDark
+    val supported = LocalPrismalSupported.current
+    val backdrop = LocalPrismalBackdrop.current
+    val selectedColor = if (isDark) cs.primary else cs.primary
+    val unselectedColor = cs.onSurfaceVariant
+
+    var lastValidTabIndex by remember { mutableIntStateOf(0) }
+    val matchingTabIndex = items.indexOfFirst { it.route == currentRoute }
+    if (matchingTabIndex >= 0) {
+        lastValidTabIndex = matchingTabIndex
+    }
+    val latestSelectedIndex by rememberUpdatedState(lastValidTabIndex)
+    val stableSelectedTabIndex = remember { { latestSelectedIndex } }
+    val latestCurrentRoute by rememberUpdatedState(currentRoute)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .liquidGlass(
-                    shape = RoundedCornerShape(999.dp),
-                    fillColor = lc.dockFill,
-                    shadowElevation = 16.dp,
-                    blurRadius = 18.dp,
-                    refractionHeight = 18.dp,
-                    refractionAmount = 38.dp
-                )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            items.forEach { item ->
-                val selected = currentRoute == item.route
-                val tint = if (selected) {
-                    if (lc.isDark) cs.onSurface else cs.primary
-                } else {
-                    cs.onSurfaceVariant
+        if (supported && backdrop != null) {
+            val baseConfig = LocalConfiguration.current
+            val themedConfig = remember(baseConfig, isDark) {
+                Configuration(baseConfig).apply {
+                    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        if (isDark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
                 }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .then(
-                            if (selected) {
-                                Modifier
-                                    .shadow(8.dp, RoundedCornerShape(999.dp), ambientColor = lc.activeNavGlow, spotColor = lc.activeNavGlow)
-                                    .background(lc.activeNavFill, RoundedCornerShape(999.dp))
-                            } else Modifier
-                        )
-                        .clickable { onSelect(item.route) }
-                        .padding(vertical = 6.dp),
-                    contentAlignment = Alignment.Center
+            }
+            CompositionLocalProvider(LocalConfiguration provides themedConfig) {
+                PrismalGlassBottomTabs(
+                    selectedTabIndex = stableSelectedTabIndex,
+                    onTabSelected = { idx ->
+                        val target = items.getOrNull(idx) ?: return@PrismalGlassBottomTabs
+                        if (target.route != latestCurrentRoute) {
+                            onSelect(target.route)
+                        }
+                    },
+                    backdrop = backdrop,
+                    tabsCount = items.size,
+                    modifier = Modifier.fillMaxWidth(),
+                    adaptiveLuminance = false,
+                    luminance = { if (isDark) 0.18f else 0.82f },
+                    tintDropletContent = true,
+                    dropletContentTint = selectedColor,
+                    blurRadius = 4.dp,
+                    refractionHeight = 12.dp,
+                    refractionAmount = 22.dp,
+                    dropletChromaticAberration = 0.25f,
+                    dropletRefractionHeight = 10.dp,
+                    dropletRefractionAmount = 14.dp,
+                    dropletContentScaleX = 0.90f,
+                    dropletContentScaleY = 0.90f,
+                    renderWithLowOverhead = true
                 ) {
+                    val highlightedIndex = LocalPrismalBottomTabHighlightedIndex.current
+                    items.forEachIndexed { index, item ->
+                        val isHighlighted = highlightedIndex() == index
+                        PrismalGlassBottomTab(
+                            onClick = {
+                                if (item.route != latestCurrentRoute) {
+                                    onSelect(item.route)
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = if (isHighlighted) selectedColor else unselectedColor,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            Text(
+                                text = item.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isHighlighted) selectedColor else unselectedColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlass(shape = RoundedCornerShape(999.dp), fillColor = lc.dockFill, shadowElevation = 16.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEach { item ->
+                    val selected = currentRoute == item.route
+                    val tint = if (selected) selectedColor else unselectedColor
                     Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (selected) lc.activeNavFill else Color.Transparent, CircleShape)
+                            .clickable { onSelect(item.route) }
+                            .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = item.label,
-                            tint = tint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = item.label,
-                            fontSize = 10.sp,
-                            color = tint,
-                            maxLines = 1,
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                        Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(20.dp))
+                        Text(item.label, fontSize = 10.sp, color = tint, maxLines = 1, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -761,13 +816,14 @@ private val BgPalette = listOf(
 
 private fun newParticle(randomStart: Boolean): CurveParticle {
     val dir = if (Random.nextBoolean()) 1 else -1
-    val trail = 0.58f + Random.nextFloat() * 0.22f
-    val startX = if (randomStart) 0.15f + Random.nextFloat() * 0.7f else if (dir == 1) 0f else 1f
+    // Long graceful sweeping trail that enters & exits within ~1 second
+    val trail = 1.05f + Random.nextFloat() * 0.40f
+    val startX = if (randomStart) 0.25f + Random.nextFloat() * 0.50f else if (dir == 1) -0.05f else 1.05f
     return CurveParticle(
         type = Random.nextInt(6),
         dir = dir,
         xFrac = startX,
-        speedFrac = 0.13f + Random.nextFloat() * 0.10f,
+        speedFrac = 2.05f + Random.nextFloat() * 0.55f,
         trailFrac = trail,
         radius = 8f + Random.nextFloat() * 5f,
         color = BgPalette[Random.nextInt(BgPalette.size)],
@@ -799,7 +855,8 @@ private fun evalParticleY(p: CurveParticle, px: Float, cx: Float, cy: Float, h: 
 fun MathGraphBackground(modifier: Modifier = Modifier) {
     val lc = LiquidColors
     val cs = MaterialTheme.colorScheme
-    val particles = remember { mutableListOf(newParticle(true), newParticle(true), newParticle(true)) }
+    // Max 1–2 live particles at any time
+    val particles = remember { mutableListOf(newParticle(true)) }
     var frameClock by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
@@ -810,7 +867,7 @@ fun MathGraphBackground(modifier: Modifier = Modifier) {
                 val dt = if (lastMs == 0L) 0.016f else ((ms - lastMs) / 1000f).coerceAtMost(0.05f)
                 lastMs = ms
                 spawnAcc += dt
-                if (spawnAcc >= 2.2f && particles.size < 6) {
+                if (spawnAcc >= 0.70f && particles.size < 2) {
                     spawnAcc = 0f
                     particles.add(newParticle(false))
                 }
@@ -818,8 +875,8 @@ fun MathGraphBackground(modifier: Modifier = Modifier) {
                 while (iter.hasNext()) {
                     val p = iter.next()
                     p.xFrac += p.dir * p.speedFrac * dt
-                    val done = (p.dir == 1 && p.xFrac - p.trailFrac > 1.1f) ||
-                        (p.dir == -1 && p.xFrac + p.trailFrac < -0.1f)
+                    val done = (p.dir == 1 && p.xFrac - p.trailFrac > 1.08f) ||
+                        (p.dir == -1 && p.xFrac + p.trailFrac < -0.08f)
                     if (done) iter.remove()
                 }
                 frameClock = ms / 1000f
@@ -830,11 +887,7 @@ fun MathGraphBackground(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(cs.background, cs.surfaceContainer.copy(alpha = 0.72f))
-                )
-            )
+            .background(cs.background)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val tick = frameClock
@@ -843,65 +896,7 @@ fun MathGraphBackground(modifier: Modifier = Modifier) {
             val cx = w * 0.5f
             val cy = h * 0.48f
 
-            if (lc.isDark) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0x42254BFF), Color.Transparent),
-                        center = Offset(w * 0.14f, h * 0.12f),
-                        radius = w * 0.78f
-                    ),
-                    center = Offset(w * 0.14f, h * 0.12f),
-                    radius = w * 0.78f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0x3600E5FF), Color.Transparent),
-                        center = Offset(w * 0.88f, h * 0.36f),
-                        radius = w * 0.66f
-                    ),
-                    center = Offset(w * 0.88f, h * 0.36f),
-                    radius = w * 0.66f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0x387C3AED), Color.Transparent),
-                        center = Offset(w * 0.25f, h * 0.84f),
-                        radius = w * 0.74f
-                    ),
-                    center = Offset(w * 0.25f, h * 0.84f),
-                    radius = w * 0.74f
-                )
-            } else {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0x883B82F6), Color.Transparent),
-                        center = Offset(w * 0.15f, h * 0.12f),
-                        radius = w * 0.78f
-                    ),
-                    center = Offset(w * 0.15f, h * 0.12f),
-                    radius = w * 0.78f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0x6606B6D4), Color.Transparent),
-                        center = Offset(w * 0.88f, h * 0.38f),
-                        radius = w * 0.66f
-                    ),
-                    center = Offset(w * 0.88f, h * 0.38f),
-                    radius = w * 0.66f
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(Color(0x66DDD6FE), Color.Transparent),
-                        center = Offset(w * 0.22f, h * 0.86f),
-                        radius = w * 0.74f
-                    ),
-                    center = Offset(w * 0.22f, h * 0.86f),
-                    radius = w * 0.74f
-                )
-            }
-
-            // Cartesian graph paper (minor + major grid)
+            // Pure Cartesian graph paper (minor + major grid) — no tinted blue/teal aura orbs
             val minor = 24.dp.toPx()
             val major = minor * 5f
             var gx = 0f
@@ -930,7 +925,7 @@ fun MathGraphBackground(modifier: Modifier = Modifier) {
             drawLine(lc.axisDash, Offset(cx, 0f), Offset(cx, h), 2f, pathEffect = dash)
 
             if (tick >= 0f) {
-                val steps = 32
+                val steps = 48
                 val alphaScale = if (lc.isDark) 1f else 0.78f
                 particles.forEach { p ->
                     val headX = p.xFrac * w
@@ -944,7 +939,7 @@ fun MathGraphBackground(modifier: Modifier = Modifier) {
                         val sy = evalParticleY(p, sx, cx, cy, h)
                         if (abs(sy - prevY) < h * 0.45f) {
                             drawLine(
-                                color = p.color.copy(alpha = frac * frac * 0.72f * alphaScale),
+                                color = p.color.copy(alpha = frac * frac * 0.78f * alphaScale),
                                 start = Offset(prevX, prevY),
                                 end = Offset(sx, sy),
                                 strokeWidth = (1.6f + frac * 3.2f),

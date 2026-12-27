@@ -389,10 +389,10 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val bounds = viewModel.plotBounds
-            val padLeft = 64f
-            val padRight = 22f
+            val padLeft = 74f
+            val padRight = 24f
             val padTop = 20f
-            val padBottom = 38f
+            val padBottom = 46f
             val plotW = size.width - padLeft - padRight
             val plotH = size.height - padTop - padBottom
             val xSpan = (bounds.xMax - bounds.xMin).coerceAtLeast(1e-4f)
@@ -428,7 +428,8 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
             tickPaint.textAlign = android.graphics.Paint.Align.RIGHT
             for (i in 0..steps step 2) {
                 val yv = bounds.yMax - ySpan * i / steps
-                native.drawText("%.1f".format(yv), padLeft - 8f, padTop + (plotH / steps) * i + 7f, tickPaint)
+                val yOffset = if (i == steps) -2f else if (i == 0) 14f else 7f
+                native.drawText("%.1f".format(yv), padLeft - 10f, padTop + (plotH / steps) * i + yOffset, tickPaint)
             }
             for (i in 0..steps step 2) {
                 val xv = bounds.xMin + xSpan * i / steps
@@ -437,7 +438,7 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
                     steps -> android.graphics.Paint.Align.RIGHT
                     else -> android.graphics.Paint.Align.CENTER
                 }
-                native.drawText("%.2f".format(xv), padLeft + (plotW / steps) * i, padTop + plotH + 26f, tickPaint)
+                native.drawText("%.2f".format(xv), padLeft + (plotW / steps) * i, padTop + plotH + 34f, tickPaint)
             }
 
             if (viewModel.boundaryCurves.isEmpty()) return@Canvas

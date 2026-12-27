@@ -263,11 +263,25 @@ fun ScienceGameScreen(
                     Box(
                         modifier = Modifier
                             .size(28.dp)
-                            .liquidGlass(shape = CircleShape, fillColor = fill, shadowElevation = if (isCurrent) 6.dp else 2.dp)
+                            .then(
+                                if (isCurrent) {
+                                    Modifier
+                                        .shadow(8.dp, CircleShape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
+                                        .background(cs.primary, CircleShape)
+                                } else {
+                                    Modifier.liquidGlass(shape = CircleShape, fillColor = fill, shadowElevation = 2.dp)
+                                }
+                            )
                             .clickable { viewModel.selectLevel(idx) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "$idx", style = GrapherMono.Small, fontSize = 11.sp, color = fg)
+                        Text(
+                            text = "$idx",
+                            style = GrapherMono.Small,
+                            fontSize = 11.sp,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                            color = fg
+                        )
                     }
                 }
             }
