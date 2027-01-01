@@ -94,26 +94,21 @@ fun MainMenuScreen(
         }
     }
 
-    // Subtle synchronized ambient animation for live mini-previews
+    // Single continuous periodic clock: phase ∈ [0, 1) mapped to θ = 2π·phase.
+    // Every animated motion uses integer multiples of θ so frame 1.0 == frame 0.0 seamlessly
+    // with zero jumps, resets, or hard direction reversals.
     val ambient = rememberInfiniteTransition(label = "homeAmbient")
     val phase by ambient.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing),
+            animation = tween(durationMillis = 6400, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "phase"
     )
-    val sweep by ambient.animateFloat(
-        initialValue = 0.12f,
-        targetValue = 0.88f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "sweep"
-    )
+    val angle = (phase * 2.0 * PI).toFloat()
+    val smoothSweep = 0.5f - 0.40f * cos(angle)
 
     // Full-screen Command Canvas — fills vertically with balanced visual rhythm
     Column(
@@ -277,7 +272,7 @@ fun MainMenuScreen(
                 ) {
                     HeroPlotPreviewCanvas(
                         points = activePoints,
-                        phase = phase,
+                        angle = angle,
                         primary = cs.primary,
                         secondary = cs.secondary,
                         tertiary = cs.tertiary,
@@ -370,7 +365,7 @@ fun MainMenuScreen(
                             .padding(8.dp)
                     ) {
                         IntegralMiniPreview(
-                            sweep = sweep,
+                            sweep = smoothSweep,
                             regionColor = cs.secondary,
                             curveColor = cs.primary,
                             gridColor = cs.outline.copy(alpha = 0.25f),
@@ -431,7 +426,7 @@ fun MainMenuScreen(
                             .padding(8.dp)
                     ) {
                         GameWaveMiniPreview(
-                            phase = phase,
+                            angle = angle,
                             targetColor = cs.tertiary,
                             userColor = cs.secondary,
                             gridColor = cs.outline.copy(alpha = 0.25f),
@@ -499,7 +494,7 @@ fun MainMenuScreen(
                         .padding(6.dp)
                 ) {
                     ScanMiniPreview(
-                        sweep = sweep,
+                        sweep = smoothSweep,
                         accent = cs.secondary,
                         boxColor = cs.primary,
                         modifier = Modifier.fillMaxSize()
@@ -650,7 +645,7 @@ private fun QuickStartChip(
 @Composable
 private fun HeroPlotPreviewCanvas(
     points: List<EngineeringDataPoint>,
-    phase: Float,
+    angle: Float,
     primary: Color,
     secondary: Color,
     tertiary: Color,
@@ -723,8 +718,7 @@ private fun HeroPlotPreviewCanvas(
                 )
             }
         } else {
-            // Animated multi-series engineering preview
-            val shift = (phase * 2.0 * PI).toFloat()
+            // Seamlessly looping multi-series engineering preview (exact 2π period)
             val fillPath = Path()
             val s1 = Path()
             val s2 = Path()
@@ -733,9 +727,9 @@ private fun HeroPlotPreviewCanvas(
             for (i in 0..steps) {
                 val t = i.toFloat() / steps
                 val x = pad + t * pw
-                val y1 = pad + ph * (0.78f - 0.52f * t - 0.12f * sin(t * 5.2f + shift * 0.5f))
+                val y1 = pad + ph * (0.78f - 0.52f * t - 0.12f * sin(t * 5.2f + angle))
                 val y2 = pad + ph * (0.85f - 0.58f * t - 0.04f * cos(t * 4.0f))
-                val y3 = pad + ph * (0.62f - 0.25f * t + 0.16f * sin(t * 6.5f - shift * 0.5f))
+                val y3 = pad + ph * (0.62f - 0.25f * t + 0.16f * sin(t * 6.5f - angle))
                 if (i == 0) {
                     s1.moveTo(x, y1)
                     s2.moveTo(x, y2)
@@ -764,10 +758,10 @@ private fun HeroPlotPreviewCanvas(
             )
             drawPath(s1, primary, style = Stroke(4.8f, cap = StrokeCap.Round))
 
-            // Glowing tracer node riding along the primary curve
-            val tt = phase
+            // Glowing tracer node gliding smoothly back and forth (zero teleport at edges)
+            val tt = 0.5f - 0.44f * cos(angle)
             val mx = pad + tt * pw
-            val my = pad + ph * (0.78f - 0.52f * tt - 0.12f * sin(tt * 5.2f + shift * 0.5f))
+            val my = pad + ph * (0.78f - 0.52f * tt - 0.12f * sin(tt * 5.2f + angle))
             drawCircle(primary.copy(alpha = 0.28f), radius = 12f, center = Offset(mx, my))
             drawCircle(secondary, radius = 4.5f, center = Offset(mx, my))
         }
@@ -823,7 +817,7 @@ private fun IntegralMiniPreview(
 
 @Composable
 private fun GameWaveMiniPreview(
-    phase: Float,
+    angle: Float,
     targetColor: Color,
     userColor: Color,
     gridColor: Color,
@@ -844,24 +838,39 @@ private fun GameWaveMiniPreview(
         val steps = 48
         val target = Path()
         val user = Path()
-        val drawEnd = (steps * (0.25f + 0.75f * phase)).toInt().coerceIn(2, steps)
+        // Smooth harmonic "tuning into target" motion — continuous forever with zero snap
+        val phaseErr = 0.28f * sin(angle)
+        val ampFactor = 0.90f + 0.10f * cos(angle)
         for (i in 0..steps) {
             val t = i.toFloat() / steps
             val x = pad + t * pw
-            val yTarget = midY - sin((t * 2.0 - 1.0) * PI).toFloat() * amp
-            if (i == 0) target.moveTo(x, yTarget) else target.lineTo(x, yTarget)
-            if (i <= drawEnd) {
-                val yUser = midY - sin((t * 2.0 - 1.0) * PI + 0.14).toFloat() * amp * 0.96f
-                if (i == 0) user.moveTo(x, yUser) else user.lineTo(x, yUser)
+            val u = ((t * 2.0 - 1.0) * PI).toFloat()
+            val yTarget = midY - sin(u) * amp
+            val yUser = midY - sin(u + phaseErr) * amp * ampFactor
+            if (i == 0) {
+                target.moveTo(x, yTarget)
+                user.moveTo(x, yUser)
+            } else {
+                target.lineTo(x, yTarget)
+                user.lineTo(x, yUser)
             }
         }
 
+        val targetAlpha = 0.65f + 0.20f * cos(angle)
         drawPath(
             target,
-            targetColor.copy(alpha = 0.78f),
+            targetColor.copy(alpha = targetAlpha),
             style = Stroke(3.2f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 7f)))
         )
         drawPath(user, userColor, style = Stroke(4f, cap = StrokeCap.Round))
+
+        // Glowing tracer dot sliding gracefully along the user curve
+        val tt = 0.5f - 0.44f * sin(angle)
+        val tx = pad + tt * pw
+        val tu = ((tt * 2.0 - 1.0) * PI).toFloat()
+        val ty = midY - sin(tu + phaseErr) * amp * ampFactor
+        drawCircle(userColor.copy(alpha = 0.28f), radius = 10f, center = Offset(tx, ty))
+        drawCircle(userColor, radius = 4f, center = Offset(tx, ty))
     }
 }
 
