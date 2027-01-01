@@ -6,13 +6,15 @@ import kotlin.math.ln
 import kotlin.math.pow
 
 /**
- * Pure-Kotlin analytics, curve fitting, and CSV serialization helpers for Engineering Multi-Plot.
+ * Pure-Kotlin analytics, curve fitting, residuals, and CSV serialization helpers
+ * for Engineering Multi-Plot.
  */
 object EngineeringAnalytics {
 
     enum class CurveFitType(val label: String, val shortLabel: String) {
         LINEAR("Linear", "Linear"),
         QUADRATIC("Quadratic", "Quad"),
+        POLYNOMIAL("Polynomial", "Poly"),
         EXPONENTIAL("Exponential", "Exp"),
         POWER("Power", "Power")
     }
@@ -21,6 +23,7 @@ object EngineeringAnalytics {
         AUTO("Auto"),
         LINEAR("Linear"),
         QUADRATIC("Quad"),
+        POLY("Poly"),
         EXPONENTIAL("Exp"),
         POWER("Power")
     }
@@ -42,16 +45,33 @@ object EngineeringAnalytics {
         val type: CurveFitType,
         val equation: String,
         val rSquared: Double,
-        val coefficients: DoubleArray
+        val coefficients: DoubleArray,
+        val degree: Int = 1
     ) {
         fun predict(x: Double): Double = when (type) {
             CurveFitType.LINEAR -> coefficients[0] * x + coefficients[1]
             CurveFitType.QUADRATIC -> coefficients[0] * x * x + coefficients[1] * x + coefficients[2]
+            CurveFitType.POLYNOMIAL -> {
+                var acc = 0.0
+                for (c in coefficients) acc = acc * x + c
+                acc
+            }
             CurveFitType.EXPONENTIAL -> coefficients[0] * exp(coefficients[1] * x)
             CurveFitType.POWER -> if (x <= 0.0) Double.NaN else coefficients[0] * x.pow(coefficients[1])
         }
 
         fun formatEquation(): String = "$equation  (R² = %.4f)".format(rSquared)
+    }
+
+    /** Computes `(x, y_measured - y_predicted)` residuals for finite predictions. */
+    fun residuals(
+        points: List<Pair<Double, Double>>,
+        fit: CurveFit
+    ): List<Pair<Double, Double>> = points.mapNotNull { (x, y) ->
+        if (!x.isFinite() || !y.isFinite()) return@mapNotNull null
+        val pred = fit.predict(x)
+        if (!pred.isFinite()) return@mapNotNull null
+        x to (y - pred)
     }
 
     /**
@@ -93,69 +113,109 @@ object EngineeringAnalytics {
     }
 
     /** Fits the specified regression model to `(x, y)` pairs. Returns `null` if insufficient or invalid data. */
-    fun fit(points: List<Pair<Double, Double>>, type: CurveFitType): CurveFit? {
+    fun fit(points: List<Pair<Double, Double>>, type: CurveFitType, polyDegree: Int = 3): CurveFit? {
         val valid = points.filter { it.first.isFinite() && it.second.isFinite() }
         return when (type) {
             CurveFitType.LINEAR -> {
                 val lin = linearRegression(valid) ?: return null
                 val sign = if (lin.intercept >= 0) "+" else "-"
                 val eq = "y = %.4fx %s %.4f".format(lin.slope, sign, abs(lin.intercept))
-                CurveFit(CurveFitType.LINEAR, eq, lin.rSquared, doubleArrayOf(lin.slope, lin.intercept))
+                CurveFit(CurveFitType.LINEAR, eq, lin.rSquared, doubleArrayOf(lin.slope, lin.intercept), degree = 1)
             }
-            CurveFitType.QUADRATIC -> quadraticFit(valid)
+            CurveFitType.QUADRATIC -> polynomialFit(valid, 2, CurveFitType.QUADRATIC)
+            CurveFitType.POLYNOMIAL -> polynomialFit(valid, polyDegree.coerceIn(1, 5), CurveFitType.POLYNOMIAL)
             CurveFitType.EXPONENTIAL -> exponentialFit(valid)
             CurveFitType.POWER -> powerFit(valid)
         }
     }
 
     /** Fits the requested [FitMode], or selects the highest R² model when [FitMode.AUTO] is chosen. */
-    fun fitMode(points: List<Pair<Double, Double>>, mode: FitMode): CurveFit? = when (mode) {
+    fun fitMode(points: List<Pair<Double, Double>>, mode: FitMode, polyDegree: Int = 3): CurveFit? = when (mode) {
         FitMode.AUTO -> bestFit(points)
         FitMode.LINEAR -> fit(points, CurveFitType.LINEAR)
         FitMode.QUADRATIC -> fit(points, CurveFitType.QUADRATIC)
+        FitMode.POLY -> fit(points, CurveFitType.POLYNOMIAL, polyDegree)
         FitMode.EXPONENTIAL -> fit(points, CurveFitType.EXPONENTIAL)
         FitMode.POWER -> fit(points, CurveFitType.POWER)
     }
 
-    /** Evaluates all applicable regression models and returns the one with the highest R². */
+    /** Evaluates standard regression models and returns the one with the highest R². */
     fun bestFit(points: List<Pair<Double, Double>>): CurveFit? {
-        val candidates = CurveFitType.entries.mapNotNull { fit(points, it) }
+        val candidates = listOf(
+            CurveFitType.LINEAR,
+            CurveFitType.QUADRATIC,
+            CurveFitType.EXPONENTIAL,
+            CurveFitType.POWER
+        ).mapNotNull { fit(points, it) }
         if (candidates.isEmpty()) return null
-        // Prefer simpler model on near-ties (within 1e-4 R²)
         val maxR2 = candidates.maxOf { it.rSquared }
         return candidates
             .filter { maxR2 - it.rSquared <= 1e-4 }
             .minByOrNull { it.type.ordinal }
     }
 
-    private fun quadraticFit(valid: List<Pair<Double, Double>>): CurveFit? {
-        if (valid.size < 3) return null
-        var s0 = 0.0; var s1 = 0.0; var s2 = 0.0; var s3 = 0.0; var s4 = 0.0
-        var t0 = 0.0; var t1 = 0.0; var t2 = 0.0
+    /**
+     * General ordinary least-squares polynomial fit of degree `d` using normal equations
+     * solved via Gaussian elimination with partial pivoting.
+     * Returned `coefficients` are ordered highest-degree-first `[a_d, ..., a_1, a_0]`.
+     */
+    fun polynomialFit(
+        valid: List<Pair<Double, Double>>,
+        degree: Int,
+        resultType: CurveFitType = CurveFitType.POLYNOMIAL
+    ): CurveFit? {
+        val d = degree.coerceIn(1, 5)
+        if (valid.size < d + 1) return null
+        val m = d + 1
+        // Precompute power sums s[0..2d] and right-hand side t[0..d]
+        val s = DoubleArray(2 * d + 1)
+        val t = DoubleArray(m)
         for ((x, y) in valid) {
-            val x2 = x * x
-            s0 += 1.0
-            s1 += x
-            s2 += x2
-            s3 += x2 * x
-            s4 += x2 * x2
-            t0 += y
-            t1 += x * y
-            t2 += x2 * y
+            var xp = 1.0
+            for (k in 0..2 * d) {
+                s[k] += xp
+                if (k <= d) t[k] += xp * y
+                xp *= x
+            }
         }
-        val mat = arrayOf(
-            doubleArrayOf(s4, s3, s2, t2),
-            doubleArrayOf(s3, s2, s1, t1),
-            doubleArrayOf(s2, s1, s0, t0)
-        )
-        val coeffs = solveGaussian3x3(mat) ?: return null
-        val (a, b, c) = coeffs
-        if (!a.isFinite() || !b.isFinite() || !c.isFinite()) return null
-        val r2 = computeRSquared(valid) { x -> a * x * x + b * x + c }
-        val signB = if (b >= 0) "+" else "-"
-        val signC = if (c >= 0) "+" else "-"
-        val eq = "y = %.4fx² %s %.4fx %s %.4f".format(a, signB, abs(b), signC, abs(c))
-        return CurveFit(CurveFitType.QUADRATIC, eq, r2, doubleArrayOf(a, b, c))
+        // Build augmented matrix for highest degree first: row i corresponds to x^(d-i)
+        val mat = Array(m) { r ->
+            DoubleArray(m + 1) { c ->
+                if (c < m) s[(d - r) + (d - c)] else t[d - r]
+            }
+        }
+        val coeffs = solveGaussian(mat) ?: return null
+        if (coeffs.any { !it.isFinite() }) return null
+
+        val r2 = computeRSquared(valid) { x ->
+            var acc = 0.0
+            for (c in coeffs) acc = acc * x + c
+            acc
+        }
+        val eq = formatPolynomialEquation(coeffs)
+        return CurveFit(resultType, eq, r2, coeffs, degree = d)
+    }
+
+    private fun formatPolynomialEquation(coeffs: DoubleArray): String {
+        val deg = coeffs.size - 1
+        val sb = StringBuilder("y = ")
+        coeffs.forEachIndexed { idx, c ->
+            val p = deg - idx
+            if (idx == 0) {
+                sb.append("%.3f".format(c))
+            } else {
+                sb.append(if (c >= 0) " + " else " - ")
+                sb.append("%.3f".format(abs(c)))
+            }
+            when (p) {
+                0 -> Unit
+                1 -> sb.append("x")
+                2 -> sb.append("x²")
+                3 -> sb.append("x³")
+                else -> sb.append("x^$p")
+            }
+        }
+        return sb.toString()
     }
 
     private fun exponentialFit(valid: List<Pair<Double, Double>>): CurveFit? {
@@ -166,10 +226,9 @@ object EngineeringAnalytics {
         val a = exp(lin.intercept)
         val b = lin.slope
         if (!a.isFinite() || !b.isFinite()) return null
-        // Compute R² in original Y space so comparisons with linear/quadratic are fair
         val r2 = computeRSquared(pos) { x -> a * exp(b * x) }
         val eq = "y = %.4f·e^(%.4fx)".format(a, b)
-        return CurveFit(CurveFitType.EXPONENTIAL, eq, r2, doubleArrayOf(a, b))
+        return CurveFit(CurveFitType.EXPONENTIAL, eq, r2, doubleArrayOf(a, b), degree = 1)
     }
 
     private fun powerFit(valid: List<Pair<Double, Double>>): CurveFit? {
@@ -182,7 +241,7 @@ object EngineeringAnalytics {
         if (!a.isFinite() || !b.isFinite()) return null
         val r2 = computeRSquared(pos) { x -> a * x.pow(b) }
         val eq = "y = %.4f·x^(%.4f)".format(a, b)
-        return CurveFit(CurveFitType.POWER, eq, r2, doubleArrayOf(a, b))
+        return CurveFit(CurveFitType.POWER, eq, r2, doubleArrayOf(a, b), degree = 1)
     }
 
     private fun computeRSquared(points: List<Pair<Double, Double>>, predict: (Double) -> Double): Double {
@@ -200,26 +259,27 @@ object EngineeringAnalytics {
         return if (sst < 1e-12) 1.0 else (1.0 - sse / sst).coerceIn(0.0, 1.0)
     }
 
-    private fun solveGaussian3x3(m: Array<DoubleArray>): DoubleArray? {
-        val a = Array(3) { r -> m[r].copyOf() }
-        for (col in 0..2) {
+    private fun solveGaussian(m: Array<DoubleArray>): DoubleArray? {
+        val n = m.size
+        val a = Array(n) { r -> m[r].copyOf() }
+        for (col in 0 until n) {
             var pivot = col
-            for (r in col + 1..2) {
+            for (r in col + 1 until n) {
                 if (abs(a[r][col]) > abs(a[pivot][col])) pivot = r
             }
             if (abs(a[pivot][col]) < 1e-12) return null
             if (pivot != col) {
                 val tmp = a[col]; a[col] = a[pivot]; a[pivot] = tmp
             }
-            for (r in col + 1..2) {
+            for (r in col + 1 until n) {
                 val factor = a[r][col] / a[col][col]
-                for (c in col..3) a[r][c] -= factor * a[col][c]
+                for (c in col..n) a[r][c] -= factor * a[col][c]
             }
         }
-        val x = DoubleArray(3)
-        for (r in 2 downTo 0) {
-            var sum = a[r][3]
-            for (c in r + 1..2) sum -= a[r][c] * x[c]
+        val x = DoubleArray(n)
+        for (r in n - 1 downTo 0) {
+            var sum = a[r][n]
+            for (c in r + 1 until n) sum -= a[r][c] * x[c]
             x[r] = sum / a[r][r]
         }
         return x

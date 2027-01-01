@@ -29,12 +29,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +73,7 @@ fun MainMenuScreen(
     val cs = MaterialTheme.colorScheme
     val lc = LiquidColors
     val (isDark, toggleTheme) = LocalThemeToggle.current
+    var showAbout by remember { mutableStateOf(false) }
 
     val clearedLevels = remember(gameViewModel.highScores.size) {
         gameViewModel.highScores.values.count { it >= GameViewModel.LEVEL_UP_THRESHOLD }
@@ -143,13 +149,22 @@ fun MainMenuScreen(
                     color = cs.onSurfaceVariant
                 )
             }
-            GlassIconButton(
-                icon = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
-                contentDescription = if (isDark) "Switch to light theme" else "Switch to dark theme",
-                size = 42.dp,
-                iconSize = 20.dp,
-                onClick = toggleTheme
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassIconButton(
+                    icon = ThemeIcons.Help,
+                    contentDescription = "Formula help and about Grapher",
+                    size = 40.dp,
+                    iconSize = 20.dp,
+                    onClick = { showAbout = true }
+                )
+                GlassIconButton(
+                    icon = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
+                    contentDescription = if (isDark) "Switch to light theme" else "Switch to dark theme",
+                    size = 40.dp,
+                    iconSize = 20.dp,
+                    onClick = toggleTheme
+                )
+            }
         }
 
         // ── 2. Conditional Resume Pill (only shown when active plot or saved dataset exists) ──
@@ -581,6 +596,48 @@ fun MainMenuScreen(
                 .align(Alignment.CenterHorizontally)
                 .padding(top = 2.dp)
         )
+    }
+
+    if (showAbout) {
+        GlassDialogOverlay(
+            visible = true,
+            title = "About Grapher · v2.0",
+            onDismiss = { showAbout = false },
+            actions = {
+                Button(onClick = { showAbout = false }, shape = CircleShape) { Text("Got it") }
+            }
+        ) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Scientific Grapher Suite by Critical Bug — built with Kotlin, Jetpack Compose, and PrismalAGSL liquid glass.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                HorizontalDivider(color = cs.outline.copy(alpha = 0.25f))
+                Text("Supported Math Syntax", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(
+                    "Functions: sin(x), cos(x), tan(x), sec(x), csc(x), cot(x), log(x), exp(x), sqrt(x), abs(x)\n" +
+                        "Constants: pi, e\n" +
+                        "Operators: +  -  *  /  ^  ( )\n" +
+                        "Example: exp(-x/4)*sin(x)",
+                    style = GrapherMono.Small,
+                    color = cs.onSurface
+                )
+                HorizontalDivider(color = cs.outline.copy(alpha = 0.25f))
+                Text("Tips", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                Text(
+                    "• Multi-Plot: tap any point to inspect (x, y) & residual Δy.\n" +
+                        "• Visualizer: switch to 3D Surface and drag to orbit.\n" +
+                        "• Sandbox: tap the range pill to edit xMin/xMax or add f₂/f₃.\n" +
+                        "• Long-press the app icon for quick launcher shortcuts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_multi_plot"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_multi_plot_short"
+        android:shortcutLongLabel="@string/shortcut_multi_plot_long">
+        <intent
+            android:action="com.yourcollege.graphgenerator.ACTION_OPEN_ROUTE"
+            android:targetPackage="com.yourcollege.graphgenerator"
+            android:targetClass="com.yourcollege.graphgenerator.MainActivity">
+            <extra android:name="route" android:value="engineering_plot" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_scan_table"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_scan_short"
+        android:shortcutLongLabel="@string/shortcut_scan_long">
+        <intent
+            android:action="com.yourcollege.graphgenerator.ACTION_OPEN_ROUTE"
+            android:targetPackage="com.yourcollege.graphgenerator"
+            android:targetClass="com.yourcollege.graphgenerator.MainActivity">
+            <extra android:name="route" android:value="scan_graph" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_sandbox"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_sandbox_short"
+        android:shortcutLongLabel="@string/shortcut_sandbox_long">
+        <intent
+            android:action="com.yourcollege.graphgenerator.ACTION_OPEN_ROUTE"
+            android:targetPackage="com.yourcollege.graphgenerator"
+            android:targetClass="com.yourcollege.graphgenerator.MainActivity">
+            <extra android:name="route" android:value="sandbox" />
+        </intent>
+    </shortcut>
+</shortcuts>

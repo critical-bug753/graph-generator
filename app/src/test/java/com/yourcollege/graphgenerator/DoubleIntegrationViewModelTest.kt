@@ -101,4 +101,14 @@ class DoubleIntegrationViewModelTest {
             assertEquals(1.0, vm.methodComparison[method] ?: Double.NaN, 0.01)
         }
     }
+
+    @Test
+    fun surfaceMeshAndConvergenceDataAreGenerated() {
+        val vm = DoubleIntegrationViewModel()
+        vm.applyPreset(DoubleIntegrationViewModel.PRESETS[2], async = false) // Parabola z = x^2 + y
+        assertTrue("expected non-empty mesh", vm.surfaceMesh.size >= 10)
+        assertTrue("expected finite z range", vm.zMax >= vm.zMin)
+        assertEquals(5, vm.convergenceData.size)
+        assertTrue(vm.convergenceData.all { it.simpson.isFinite() })
+    }
 }

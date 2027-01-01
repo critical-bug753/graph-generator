@@ -68,8 +68,16 @@ import com.github.mikephil.charting.components.XAxis
 import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
 import com.github.mikephil.charting.data.LineDataSet
+import com.github.mikephil.charting.formatter.ValueFormatter
+import com.github.mikephil.charting.highlight.Highlight
 import com.github.mikephil.charting.interfaces.datasets.ILineDataSet
+import com.github.mikephil.charting.listener.OnChartValueSelectedListener
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.log10
+import kotlin.math.pow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +95,25 @@ fun EngineeringPlotScreen(
     var showAddSheet by remember { mutableStateOf(false) }
     var showOverlayDialog by remember { mutableStateOf(false) }
     var editingPoint by remember { mutableStateOf<EngineeringDataPoint?>(null) }
+    var selectedReadout by remember { mutableStateOf<String?>(null) }
+
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                val res = text?.let { DatasetStore.importBackupJson(context, it) }
+                if (res != null) {
+                    Toast.makeText(context, "Restored ${res.first} dataset(s) & ${res.second} score(s)", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Invalid backup JSON file", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Restore failed: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val csvImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -222,8 +249,27 @@ fun EngineeringPlotScreen(
                         } else {
                             EngineeringGraphView(
                                 viewModel = viewModel,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                onPointSelected = { readout -> selectedReadout = readout }
                             )
+                            selectedReadout?.let { readout ->
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
+                                        .background(lc.glassFillStrong.copy(alpha = 0.92f), CircleShape)
+                                        .border(1.dp, cs.primary.copy(alpha = 0.5f), CircleShape)
+                                        .clickable { selectedReadout = null }
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = readout,
+                                        style = GrapherMono.Small,
+                                        fontSize = 10.sp,
+                                        color = cs.onSurface
+                                    )
+                                }
+                            }
                             // Legend pills inside top-right corner
                             Row(
                                 modifier = Modifier
@@ -338,7 +384,8 @@ fun EngineeringPlotScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         EngineeringAnalytics.FitMode.entries.forEach { mode ->
                             val selected = viewModel.fitMode == mode
@@ -363,6 +410,59 @@ fun EngineeringPlotScreen(
                                 )
                             }
                         }
+                        if (viewModel.numSeries > 1) {
+                            Spacer(Modifier.width(4.dp))
+                            viewModel.seriesLabels.forEachIndexed { idx, lbl ->
+                                val active = viewModel.safeFitSeriesIndex == idx
+                                Box(
+                                    modifier = Modifier
+                                        .background(
+                                            if (active) cs.tertiaryContainer else lc.glassFillSoft,
+                                            CircleShape
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (active) cs.tertiary.copy(alpha = 0.6f) else cs.outline.copy(alpha = 0.25f),
+                                            CircleShape
+                                        )
+                                        .clickable { viewModel.fitSeriesIndex = idx }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (active) cs.onTertiaryContainer else cs.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (viewModel.fitMode == EngineeringAnalytics.FitMode.POLY) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Degree ${viewModel.polyDegree}",
+                                style = GrapherMono.Small,
+                                fontSize = 11.sp,
+                                color = cs.onSurfaceVariant
+                            )
+                            Slider(
+                                value = viewModel.polyDegree.toFloat(),
+                                onValueChange = { viewModel.polyDegree = it.toInt().coerceIn(2, 5) },
+                                valueRange = 2f..5f,
+                                steps = 2,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(28.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -374,6 +474,22 @@ fun EngineeringPlotScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                PlotActionPill(
+                    label = if (viewModel.logScaleY) "Log Y ●" else "Log Y",
+                    textColor = if (viewModel.logScaleY) cs.secondary else cs.onSurface
+                ) {
+                    viewModel.logScaleY = !viewModel.logScaleY
+                    if (viewModel.logScaleY) viewModel.showResiduals = false
+                }
+                if (viewModel.activeFit != null) {
+                    PlotActionPill(
+                        label = if (viewModel.showResiduals) "Residuals ●" else "Residuals",
+                        textColor = if (viewModel.showResiduals) cs.primary else cs.onSurface
+                    ) {
+                        viewModel.showResiduals = !viewModel.showResiduals
+                        if (viewModel.showResiduals) viewModel.logScaleY = false
+                    }
+                }
                 PlotActionPill(
                     label = if (viewModel.showEquationOverlay && viewModel.equationOverlay.isNotBlank()) {
                         "Theory: ${viewModel.equationOverlay}"
@@ -404,6 +520,7 @@ fun EngineeringPlotScreen(
                 if (viewModel.dataPoints.isNotEmpty()) {
                     PlotActionPill("Clear", cs.error) {
                         viewModel.clearAllPoints()
+                        selectedReadout = null
                     }
                 }
             }
@@ -665,15 +782,29 @@ fun EngineeringPlotScreen(
         }
     }
 
-    // Unified Liquid Glass "Saved Datasets" Popup
+    // Unified Liquid Glass "Saved Datasets" Popup with search, tags & JSON backup/restore
     if (showSavedDialog) {
         var saveName by remember { mutableStateOf("") }
-        var savedNames by remember { mutableStateOf(DatasetStore.listNames(context)) }
+        var saveTag by remember { mutableStateOf("") }
+        var searchQuery by remember { mutableStateOf("") }
+        var refreshKey by remember { mutableStateOf(0) }
+        val records = remember(searchQuery, refreshKey) {
+            DatasetStore.listRecords(context, searchQuery)
+        }
+        val fmt = remember { SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault()) }
+
         GlassDialogOverlay(
             visible = true,
             title = "Saved Datasets",
             onDismiss = { showSavedDialog = false },
             actions = {
+                TextButton(onClick = {
+                    backupImportLauncher.launch(arrayOf("application/json", "text/*"))
+                    showSavedDialog = false
+                }) { Text("Restore") }
+                TextButton(onClick = {
+                    shareBackupJson(context)
+                }) { Text("Backup") }
                 TextButton(onClick = { showSavedDialog = false }) { Text("Close") }
             }
         ) {
@@ -691,50 +822,90 @@ fun EngineeringPlotScreen(
                         onValueChange = { saveName = it },
                         monospace = false,
                         placeholder = "Ohm's Law Lab",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.3f)
                     )
-                    Button(
-                        enabled = saveName.isNotBlank() && viewModel.dataPoints.isNotEmpty(),
-                        shape = CircleShape,
-                        onClick = {
-                            if (DatasetStore.save(context, saveName, viewModel.exportCsv())) {
-                                Toast.makeText(context, "Saved '${saveName.trim()}'", Toast.LENGTH_SHORT).show()
-                                saveName = ""
-                                savedNames = DatasetStore.listNames(context)
-                            }
+                    GlassInputField(
+                        label = "Tag",
+                        value = saveTag,
+                        onValueChange = { saveTag = it },
+                        monospace = false,
+                        placeholder = "Lab",
+                        modifier = Modifier.weight(0.7f)
+                    )
+                }
+                Button(
+                    enabled = saveName.isNotBlank() && viewModel.dataPoints.isNotEmpty(),
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (DatasetStore.save(context, saveName, viewModel.exportCsv(), saveTag)) {
+                            Toast.makeText(context, "Saved '${saveName.trim()}'", Toast.LENGTH_SHORT).show()
+                            saveName = ""
+                            saveTag = ""
+                            refreshKey++
                         }
-                    ) {
-                        Text("Save")
                     }
+                ) {
+                    Text("Save Current Dataset")
                 }
                 HorizontalDivider(color = cs.outline.copy(alpha = 0.25f))
-                if (savedNames.isEmpty()) {
+                GlassInputField(
+                    label = "Search datasets or tags",
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    monospace = false,
+                    placeholder = "Filter…"
+                )
+                if (records.isEmpty()) {
                     Text(
-                        "No saved datasets yet. Enter a name above to save your current table.",
+                        if (searchQuery.isBlank()) "No saved datasets yet." else "No datasets match '$searchQuery'.",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant
                     )
                 } else {
-                    savedNames.forEach { name ->
+                    records.forEach { rec ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    val csv = DatasetStore.load(context, name)
-                                    if (csv != null && viewModel.importCsv(csv)) {
-                                        Toast.makeText(context, "Loaded '$name'", Toast.LENGTH_SHORT).show()
+                                    if (viewModel.importCsv(rec.csv)) {
+                                        Toast.makeText(context, "Loaded '${rec.name}'", Toast.LENGTH_SHORT).show()
                                         showSavedDialog = false
                                     }
                                 }
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium, color = cs.onSurface)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(rec.name, fontWeight = FontWeight.Medium, color = cs.onSurface)
+                                    if (rec.tag.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .background(cs.primaryContainer.copy(alpha = 0.7f), CircleShape)
+                                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(rec.tag, fontSize = 9.sp, color = cs.onPrimaryContainer)
+                                        }
+                                    }
+                                }
+                                if (rec.updatedAt > 0L) {
+                                    Text(
+                                        text = fmt.format(Date(rec.updatedAt)),
+                                        style = GrapherMono.Small,
+                                        fontSize = 10.sp,
+                                        color = cs.onSurfaceVariant
+                                    )
+                                }
+                            }
                             IconButton(onClick = {
-                                DatasetStore.delete(context, name)
-                                savedNames = DatasetStore.listNames(context)
+                                DatasetStore.delete(context, rec.name)
+                                refreshKey++
                             }) {
-                                Icon(ThemeIcons.Delete, contentDescription = "Delete $name", tint = cs.error, modifier = Modifier.size(18.dp))
+                                Icon(ThemeIcons.Delete, contentDescription = "Delete ${rec.name}", tint = cs.error, modifier = Modifier.size(18.dp))
                             }
                         }
                         HorizontalDivider(color = cs.outline.copy(alpha = 0.2f))
@@ -886,7 +1057,8 @@ private fun PlotActionPill(label: String, textColor: Color, onClick: () -> Unit)
 fun EngineeringGraphView(
     viewModel: EngineeringViewModel,
     modifier: Modifier = Modifier,
-    onChartCreated: (LineChart) -> Unit = {}
+    onChartCreated: (LineChart) -> Unit = {},
+    onPointSelected: (String?) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val lc = LiquidColors
@@ -902,6 +1074,7 @@ fun EngineeringGraphView(
     )
     val fitColor = cs.secondary.toArgb()
     val theoryColor = cs.tertiary.toArgb()
+    val zeroLineColor = cs.onSurfaceVariant.copy(alpha = 0.7f).toArgb()
 
     AndroidView(
         factory = { context ->
@@ -933,59 +1106,156 @@ fun EngineeringGraphView(
                 chart.clear()
                 return@AndroidView
             }
-            val dataSets = mutableListOf<ILineDataSet>()
-            val numSeriesInPoints = dataPoints.firstOrNull()?.yValues?.size ?: 0
-            for (i in 0 until numSeriesInPoints) {
-                val entries = dataPoints.map { point ->
-                    Entry(point.x.toFloat(), point.yValues.getOrElse(i) { 0.0 }.toFloat())
-                }
-                val color = seriesColors[i % seriesColors.size]
-                val dataSet = LineDataSet(entries, seriesLabels.getOrElse(i) { "Series ${i + 1}" }).apply {
-                    this.color = color
-                    setCircleColor(color)
-                    lineWidth = 2.4f
-                    circleRadius = 3.5f
-                    setDrawValues(false)
-                }
-                dataSets.add(dataSet)
-            }
-            viewModel.activeFit?.let { fit ->
-                val minX = dataPoints.minOf { it.x }
-                val maxX = dataPoints.maxOf { it.x }
-                if (maxX - minX > 1e-9) {
-                    val sampleSteps = if (fit.type == EngineeringAnalytics.CurveFitType.LINEAR) 1 else 60
-                    val trendEntries = (0..sampleSteps).mapNotNull { idx ->
-                        val x = minX + (maxX - minX) * idx / sampleSteps
-                        val y = fit.predict(x)
-                        if (y.isFinite()) Entry(x.toFloat(), y.toFloat()) else null
+
+            val isResidualMode = viewModel.showResiduals && viewModel.activeFit != null
+            val isLogY = viewModel.logScaleY && !isResidualMode
+
+            chart.axisLeft.valueFormatter = if (isLogY) {
+                object : ValueFormatter() {
+                    override fun getFormattedValue(value: Float): String {
+                        val real = 10.0.pow(value.toDouble())
+                        return if (real >= 100.0 || real < 0.01) "%.2g".format(real) else "%.2f".format(real)
                     }
-                    if (trendEntries.size >= 2) {
-                        val trendSet = LineDataSet(trendEntries, "${fit.type.shortLabel} Fit").apply {
-                            color = fitColor
+                }
+            } else {
+                null
+            }
+
+            chart.setOnChartValueSelectedListener(object : OnChartValueSelectedListener {
+                override fun onValueSelected(e: Entry?, h: Highlight?) {
+                    if (e == null) {
+                        onPointSelected(null)
+                        return
+                    }
+                    val dsLabel = h?.dataSetIndex?.let { idx -> chart.data?.getDataSetByIndex(idx)?.label }
+                    val xStr = "%.3f".format(e.x)
+                    val yDisplay = if (isLogY) 10.0.pow(e.y.toDouble()) else e.y.toDouble()
+                    val yStr = "%.3f".format(yDisplay)
+                    val base = if (!dsLabel.isNullOrBlank()) "$dsLabel · ($xStr, $yStr)" else "($xStr, $yStr)"
+                    val fit = viewModel.activeFit
+                    if (!isResidualMode && fit != null && !isLogY) {
+                        val pred = fit.predict(e.x.toDouble())
+                        if (pred.isFinite()) {
+                            val res = e.y - pred
+                            onPointSelected("$base  Δ=${"%.3f".format(res)}")
+                            return
+                        }
+                    }
+                    onPointSelected(base)
+                }
+
+                override fun onNothingSelected() {
+                    onPointSelected(null)
+                }
+            })
+
+            val dataSets = mutableListOf<ILineDataSet>()
+
+            if (isResidualMode) {
+                val res = viewModel.residualPoints
+                if (res.isNotEmpty()) {
+                    val minX = res.minOf { it.first }
+                    val maxX = res.maxOf { it.first }
+                    val zeroSet = LineDataSet(
+                        listOf(Entry(minX.toFloat(), 0f), Entry(maxX.toFloat(), 0f)),
+                        "y=0"
+                    ).apply {
+                        color = zeroLineColor
+                        setDrawCircles(false)
+                        lineWidth = 1.4f
+                        enableDashedLine(8f, 6f, 0f)
+                        setDrawValues(false)
+                    }
+                    val resEntries = res.map { Entry(it.first.toFloat(), it.second.toFloat()) }
+                    val resSet = LineDataSet(resEntries, "Residual Δy").apply {
+                        color = seriesColors[0]
+                        setCircleColor(fitColor)
+                        lineWidth = 1.8f
+                        circleRadius = 4f
+                        setDrawValues(false)
+                    }
+                    dataSets.add(zeroSet)
+                    dataSets.add(resSet)
+                }
+            } else {
+                val numSeriesInPoints = dataPoints.firstOrNull()?.yValues?.size ?: 0
+                for (i in 0 until numSeriesInPoints) {
+                    val entries = dataPoints.mapNotNull { point ->
+                        val rawY = point.yValues.getOrElse(i) { 0.0 }
+                        val y = if (isLogY) {
+                            if (rawY > 0.0) log10(rawY) else return@mapNotNull null
+                        } else {
+                            rawY
+                        }
+                        if (y.isFinite()) Entry(point.x.toFloat(), y.toFloat()) else null
+                    }
+                    if (entries.isEmpty()) continue
+                    val color = seriesColors[i % seriesColors.size]
+                    val dataSet = LineDataSet(entries, seriesLabels.getOrElse(i) { "Series ${i + 1}" }).apply {
+                        this.color = color
+                        setCircleColor(color)
+                        lineWidth = 2.4f
+                        circleRadius = 3.5f
+                        setDrawValues(false)
+                    }
+                    dataSets.add(dataSet)
+                }
+                viewModel.activeFit?.let { fit ->
+                    val minX = dataPoints.minOf { it.x }
+                    val maxX = dataPoints.maxOf { it.x }
+                    if (maxX - minX > 1e-9) {
+                        val sampleSteps = if (fit.type == EngineeringAnalytics.CurveFitType.LINEAR) 1 else 60
+                        val trendEntries = (0..sampleSteps).mapNotNull { idx ->
+                            val x = minX + (maxX - minX) * idx / sampleSteps
+                            val rawY = fit.predict(x)
+                            val y = if (isLogY) {
+                                if (rawY > 0.0) log10(rawY) else return@mapNotNull null
+                            } else {
+                                rawY
+                            }
+                            if (y.isFinite()) Entry(x.toFloat(), y.toFloat()) else null
+                        }
+                        if (trendEntries.size >= 2) {
+                            val trendSet = LineDataSet(trendEntries, "${fit.type.shortLabel} Fit").apply {
+                                color = fitColor
+                                setDrawCircles(false)
+                                lineWidth = 2f
+                                enableDashedLine(12f, 8f, 0f)
+                                setDrawValues(false)
+                            }
+                            dataSets.add(trendSet)
+                        }
+                    }
+                }
+                val theoryPts = viewModel.overlayPoints
+                if (theoryPts.size >= 2) {
+                    val theoryEntries = theoryPts.mapNotNull { p ->
+                        val y = if (isLogY) {
+                            if (p.y > 0.0) log10(p.y) else return@mapNotNull null
+                        } else {
+                            p.y
+                        }
+                        if (y.isFinite()) Entry(p.x.toFloat(), y.toFloat()) else null
+                    }
+                    if (theoryEntries.size >= 2) {
+                        val theorySet = LineDataSet(theoryEntries, "Theory").apply {
+                            color = theoryColor
                             setDrawCircles(false)
                             lineWidth = 2f
-                            enableDashedLine(12f, 8f, 0f)
+                            enableDashedLine(6f, 6f, 0f)
                             setDrawValues(false)
                         }
-                        dataSets.add(trendSet)
+                        dataSets.add(theorySet)
                     }
                 }
             }
-            val theoryPts = viewModel.overlayPoints
-            if (theoryPts.size >= 2) {
-                val theoryEntries = theoryPts.map { Entry(it.x.toFloat(), it.y.toFloat()) }
-                val theorySet = LineDataSet(theoryEntries, "Theory").apply {
-                    color = theoryColor
-                    setDrawCircles(false)
-                    lineWidth = 2f
-                    enableDashedLine(6f, 6f, 0f)
-                    setDrawValues(false)
-                }
-                dataSets.add(theorySet)
+            if (dataSets.isEmpty()) {
+                chart.clear()
+            } else {
+                chart.data = LineData(dataSets)
+                chart.notifyDataSetChanged()
+                chart.invalidate()
             }
-            chart.data = LineData(dataSets)
-            chart.notifyDataSetChanged()
-            chart.invalidate()
         }
     )
 }
@@ -1008,5 +1278,27 @@ fun shareEngineeringCsv(context: Context, viewModel: EngineeringViewModel) {
         context.startActivity(Intent.createChooser(shareIntent, "Share CSV Data"))
     } catch (e: Exception) {
         Toast.makeText(context, "CSV export failed: ${e.message}", Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun shareBackupJson(context: Context) {
+    try {
+        val json = DatasetStore.exportBackupJson(context)
+        val file = File(context.cacheDir, "grapher_backup.json")
+        file.writeText(json)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Grapher Backup (Datasets & High Scores)")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Export Grapher Backup"))
+    } catch (e: Exception) {
+        Toast.makeText(context, "Backup failed: ${e.message}", Toast.LENGTH_SHORT).show()
     }
 }

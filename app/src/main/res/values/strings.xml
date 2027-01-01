@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Grapher</string>
+    <string name="shortcut_multi_plot_short">Multi-Plot</string>
+    <string name="shortcut_multi_plot_long">Open Multi-Plot Studio</string>
+    <string name="shortcut_scan_short">Scan Table</string>
+    <string name="shortcut_scan_long">Scan Table OCR</string>
+    <string name="shortcut_sandbox_short">Sandbox</string>
+    <string name="shortcut_sandbox_long">Graph Match Sandbox</string>
 </resources>

@@ -1,9 +1,12 @@
 package com.yourcollege.graphgenerator
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.view.Surface
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -91,11 +94,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class ScanViewModel : ViewModel() {
     val parsedPoints = mutableStateListOf<DataPoint>()
+    val editableRows = mutableStateListOf<EngineeringDataPoint>()
+    val seriesLabels = mutableStateListOf<String>()
+    var xAxisTitle by mutableStateOf("X Axis")
+        private set
     var parsedTable by mutableStateOf<TableParser.ParsedTable?>(null)
         private set
     var liveCells by mutableStateOf<List<TableParser.ParsedCell>>(emptyList())
         private set
-    private var hasManualEdits = false
     var isParsing by mutableStateOf(false)
         private set
     var isFrozen by mutableStateOf(false)
@@ -106,12 +112,26 @@ class ScanViewModel : ViewModel() {
     private val stabilizer = TableParser.Stabilizer(requiredFrames = 3)
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
+    private fun applyTable(table: TableParser.ParsedTable) {
+        parsedTable = table
+        val (xTitle, labels, engPoints) = table.toEngineeringPayload()
+        xAxisTitle = xTitle
+        seriesLabels.clear()
+        seriesLabels.addAll(labels)
+        editableRows.clear()
+        editableRows.addAll(engPoints)
+        parsedPoints.clear()
+        parsedPoints.addAll(engPoints.map { DataPoint(id = it.id, x = it.x, y = it.yValues.firstOrNull() ?: 0.0) })
+    }
+
     fun clearPoints() {
         stabilizer.reset()
         parsedTable = null
         liveCells = emptyList()
-        hasManualEdits = false
+        seriesLabels.clear()
+        editableRows.clear()
         parsedPoints.clear()
+        xAxisTitle = "X Axis"
         statusMessage = "Align a numeric table to the camera"
     }
 
@@ -121,16 +141,23 @@ class ScanViewModel : ViewModel() {
     }
 
     fun updatePoint(id: String, newX: Double, newY: Double) {
-        val idx = parsedPoints.indexOfFirst { it.id == id }
+        updateRow(id, newX, listOf(newY))
+    }
+
+    fun updateRow(id: String, newX: Double, newYs: List<Double>) {
+        val idx = editableRows.indexOfFirst { it.id == id }
         if (idx >= 0) {
-            parsedPoints[idx] = DataPoint(id = id, x = newX, y = newY)
-            hasManualEdits = true
+            val count = seriesLabels.size.coerceAtLeast(1)
+            val safeYs = List(count) { i -> newYs.getOrElse(i) { 0.0 } }
+            editableRows[idx] = EngineeringDataPoint(id = id, x = newX, yValues = safeYs)
+            val pIdx = parsedPoints.indexOfFirst { it.id == id }
+            if (pIdx >= 0) parsedPoints[pIdx] = DataPoint(id = id, x = newX, y = safeYs.firstOrNull() ?: 0.0)
         }
     }
 
     fun removePoint(id: String) {
+        editableRows.removeAll { it.id == id }
         parsedPoints.removeAll { it.id == id }
-        hasManualEdits = true
     }
 
     fun recognizeLive(
@@ -150,13 +177,10 @@ class ScanViewModel : ViewModel() {
                 liveCells = table?.cells?.flatten()?.filterNotNull().orEmpty()
                 val stable = stabilizer.push(table)
                 if (stable != null) {
-                    parsedTable = stable
-                    hasManualEdits = false
-                    parsedPoints.clear()
-                    parsedPoints.addAll(stable.dataPoints)
-                    val seriesNote = if (stable.columnCount > 2) " (${stable.columnCount - 1} Y-series)" else ""
-                    statusMessage = "Captured ${stable.dataPoints.size} pt(s)$seriesNote — Freeze or Send"
-                } else if (parsedPoints.isEmpty()) {
+                    applyTable(stable)
+                    val seriesNote = if (seriesLabels.size > 1) " (${seriesLabels.size} Y-series)" else ""
+                    statusMessage = "Captured ${editableRows.size} row(s)$seriesNote — Freeze or Send"
+                } else if (editableRows.isEmpty()) {
                     statusMessage = if (table != null && table.rowCount > 0) {
                         "Hold steady… detecting ${table.gridSignature} table"
                     } else {
@@ -180,12 +204,9 @@ class ScanViewModel : ViewModel() {
                 val table = TableParser.parse(text, frameWidth, frameHeight)
                 liveCells = table?.cells?.flatten()?.filterNotNull().orEmpty()
                 if (table != null && table.dataPoints.isNotEmpty()) {
-                    parsedTable = table
-                    hasManualEdits = false
-                    parsedPoints.clear()
-                    parsedPoints.addAll(table.dataPoints)
-                    val seriesNote = if (table.columnCount > 2) " (${table.columnCount - 1} Y-series)" else ""
-                    statusMessage = "Extracted ${table.dataPoints.size} pt(s)$seriesNote from image"
+                    applyTable(table)
+                    val seriesNote = if (seriesLabels.size > 1) " (${seriesLabels.size} Y-series)" else ""
+                    statusMessage = "Extracted ${editableRows.size} row(s)$seriesNote from image"
                 } else {
                     statusMessage = "No numeric table found in image"
                 }
@@ -195,17 +216,13 @@ class ScanViewModel : ViewModel() {
     }
 
     fun buildEngineeringPayload(): Triple<String, List<String>, List<EngineeringDataPoint>> {
-        val table = parsedTable
-        if (!hasManualEdits && table != null && table.columnCount >= 2 && table.dataPoints.isNotEmpty()) {
-            return table.toEngineeringPayload()
-        }
-        val headers = table?.headers?.filter { it.isNotBlank() }.orEmpty()
-        val xTitle = headers.getOrNull(0) ?: "X Axis"
-        val yLabel = headers.getOrNull(1) ?: "Scanned Y"
-        val engPoints = parsedPoints.map { pt ->
-            EngineeringDataPoint(id = pt.id, x = pt.x, yValues = listOf(pt.y))
-        }
-        return Triple(xTitle, listOf(yLabel), engPoints)
+        val labels = if (seriesLabels.isNotEmpty()) seriesLabels.toList() else listOf("Scanned Y")
+        return Triple(xAxisTitle, labels, editableRows.toList())
+    }
+
+    fun exportCsv(): String {
+        val labels = if (seriesLabels.isNotEmpty()) seriesLabels.toList() else listOf("Scanned Y")
+        return EngineeringAnalytics.toCsv(xAxisTitle, labels, editableRows.toList())
     }
 
     override fun onCleared() {
@@ -230,7 +247,7 @@ fun ScanScreen(
     var hasPermission by remember { mutableStateOf(false) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }
-    var editingPoint by remember { mutableStateOf<DataPoint?>(null) }
+    var editingRow by remember { mutableStateOf<EngineeringDataPoint?>(null) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -614,13 +631,14 @@ fun ScanScreen(
                         )
                     }
 
-                    // Editable table container
+                    // Editable multi-column table container (up to 5 Y-series)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(lc.glassFillSoft, RoundedCornerShape(16.dp))
                             .border(1.dp, cs.outline.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                     ) {
+                        val labels = viewModel.seriesLabels.ifEmpty { listOf("Y") }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -628,24 +646,33 @@ fun ScanScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("X", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                            Text("Y", style = MaterialTheme.typography.labelSmall, color = cs.primary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                            labels.forEachIndexed { i, lbl ->
+                                val col = when (i % 3) {
+                                    0 -> cs.primary
+                                    1 -> cs.tertiary
+                                    else -> cs.secondary
+                                }
+                                Text(lbl, style = MaterialTheme.typography.labelSmall, color = col, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1f))
+                            }
                             Spacer(Modifier.width(72.dp))
                         }
                         HorizontalDivider(color = cs.outline.copy(alpha = 0.3f))
-                        viewModel.parsedPoints.forEach { point ->
+                        viewModel.editableRows.forEach { row ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { editingPoint = point }
+                                    .clickable { editingRow = row }
                                     .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("%.2f".format(point.x), style = GrapherMono.Small, color = cs.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                                Text("%.2f".format(point.y), style = GrapherMono.Small, color = cs.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                                IconButton(onClick = { editingPoint = point }, modifier = Modifier.size(32.dp)) {
+                                Text("%.2f".format(row.x), style = GrapherMono.Small, color = cs.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                labels.indices.forEach { i ->
+                                    Text("%.2f".format(row.yValues.getOrElse(i) { 0.0 }), style = GrapherMono.Small, color = cs.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                }
+                                IconButton(onClick = { editingRow = row }, modifier = Modifier.size(32.dp)) {
                                     Icon(ThemeIcons.Edit, contentDescription = "Edit", tint = cs.primary, modifier = Modifier.size(15.dp))
                                 }
-                                IconButton(onClick = { viewModel.removePoint(point.id) }, modifier = Modifier.size(32.dp)) {
+                                IconButton(onClick = { viewModel.removePoint(row.id) }, modifier = Modifier.size(32.dp)) {
                                     Icon(ThemeIcons.Delete, contentDescription = "Delete", tint = cs.error, modifier = Modifier.size(15.dp))
                                 }
                             }
@@ -653,78 +680,133 @@ fun ScanScreen(
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            val (xTitle, labels, pts) = viewModel.buildEngineeringPayload()
-                            engineeringViewModel.replaceWithScannedData(xTitle, labels, pts)
-                            Toast.makeText(context, "Sent ${pts.size} point(s) to Multi-Plot", Toast.LENGTH_SHORT).show()
-                            navController.navigate("engineering_plot") {
-                                popUpTo("menu") { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp)
-                            .shadow(12.dp, CircleShape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = if (viewModel.parsedTable != null && viewModel.parsedTable!!.columnCount > 2) {
-                                "Send ${viewModel.parsedTable!!.rowCount} Rows (${(viewModel.parsedTable!!.columnCount - 1).coerceAtMost(5)} Series) to Multi-Plot"
-                            } else {
-                                "Send ${viewModel.parsedPoints.size} Points to Multi-Plot"
+                        GlassPressSurface(
+                            onClick = {
+                                runCatching {
+                                    val file = File(context.cacheDir, "scanned_table.csv")
+                                    file.writeText(viewModel.exportCsv())
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/csv"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        putExtra(Intent.EXTRA_SUBJECT, "Grapher Scanned Table")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Share Scanned CSV"))
+                                }.onFailure {
+                                    Toast.makeText(context, "CSV share failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                                }
                             },
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                            shape = CircleShape,
+                            fillColor = lc.glassFill,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.height(46.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(ThemeIcons.Share, contentDescription = null, tint = cs.onSurface, modifier = Modifier.size(16.dp))
+                                Text("CSV", style = MaterialTheme.typography.labelLarge, color = cs.onSurface)
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                val (xTitle, labels, pts) = viewModel.buildEngineeringPayload()
+                                engineeringViewModel.replaceWithScannedData(xTitle, labels, pts)
+                                Toast.makeText(context, "Sent ${pts.size} row(s) to Multi-Plot", Toast.LENGTH_SHORT).show()
+                                navController.navigate("engineering_plot") {
+                                    popUpTo("menu") { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = cs.primary, contentColor = cs.onPrimary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .shadow(12.dp, CircleShape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
+                        ) {
+                            Text(
+                                text = if (viewModel.seriesLabels.size > 1) {
+                                    "Send (${viewModel.seriesLabels.size} Series) to Plot"
+                                } else {
+                                    "Send ${viewModel.editableRows.size} Points to Multi-Plot"
+                                },
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    editingPoint?.let { point ->
-        var editX by remember(point.id) { mutableStateOf(point.x.toString()) }
-        var editY by remember(point.id) { mutableStateOf(point.y.toString()) }
+    editingRow?.let { row ->
+        val labels = viewModel.seriesLabels.ifEmpty { listOf("Y") }
+        var editX by remember(row.id) { mutableStateOf(row.x.toString()) }
+        val editYs = remember(row.id) {
+            mutableStateListOf<String>().apply {
+                labels.indices.forEach { i -> add(row.yValues.getOrElse(i) { 0.0 }.toString()) }
+            }
+        }
         GlassDialogOverlay(
             visible = true,
-            title = "Edit Scanned Point",
-            onDismiss = { editingPoint = null },
+            title = "Edit Scanned Row",
+            onDismiss = { editingRow = null },
             actions = {
-                TextButton(onClick = { editingPoint = null }) { Text("Cancel") }
+                TextButton(onClick = { editingRow = null }) { Text("Cancel") }
                 Button(
                     shape = CircleShape,
                     onClick = {
                         val nx = editX.toDoubleOrNull()
-                        val ny = editY.toDoubleOrNull()
-                        if (nx != null && ny != null) {
-                            viewModel.updatePoint(point.id, nx, ny)
+                        if (nx != null) {
+                            viewModel.updateRow(row.id, nx, editYs.map { it.toDoubleOrNull() ?: 0.0 })
                         }
-                        editingPoint = null
+                        editingRow = null
                     }
                 ) { Text("Save") }
             }
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 GlassInputField(
-                    label = "X",
+                    label = "X (${viewModel.xAxisTitle})",
                     value = editX,
                     onValueChange = { editX = it },
-                    keyboardType = KeyboardType.Decimal,
-                    modifier = Modifier.weight(1f)
+                    keyboardType = KeyboardType.Decimal
                 )
-                GlassInputField(
-                    label = "Y",
-                    value = editY,
-                    onValueChange = { editY = it },
-                    keyboardType = KeyboardType.Decimal,
-                    labelColor = cs.primary,
-                    modifier = Modifier.weight(1f)
-                )
+                editYs.indices.toList().chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { i ->
+                            val lblCol = when (i % 3) {
+                                0 -> cs.primary
+                                1 -> cs.tertiary
+                                else -> cs.secondary
+                            }
+                            GlassInputField(
+                                label = labels.getOrElse(i) { "Y${i + 1}" },
+                                value = editYs[i],
+                                onValueChange = { editYs[i] = it },
+                                keyboardType = KeyboardType.Decimal,
+                                labelColor = lblCol,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
             }
         }
     }

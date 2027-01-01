@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val initialDark = DatasetStore.loadDarkTheme(this, defaultValue = true)
+        val shortcutRoute = intent?.getStringExtra("route")
         setContent {
             var isDark by rememberSaveable { mutableStateOf(initialDark) }
             val view = LocalView.current
@@ -76,7 +77,7 @@ class MainActivity : ComponentActivity() {
                 LocalThemeToggle provides (isDark to toggleTheme)
             ) {
                 NocturnalGlassTheme(darkTheme = isDark) {
-                    AppNavigation()
+                    AppNavigation(initialShortcutRoute = shortcutRoute)
                 }
             }
         }
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(initialShortcutRoute: String? = null) {
     val navController = rememberNavController()
     val sharedEngineeringVm: EngineeringViewModel = viewModel()
     val sharedGameVm: GameViewModel = viewModel()
@@ -123,8 +124,24 @@ fun AppNavigation() {
             ) {
                 composable("splash") {
                     SplashScreen(onNavigateToMain = {
-                        navController.navigate("menu") {
-                            popUpTo("splash") { inclusive = true }
+                        val dest = when (initialShortcutRoute) {
+                            "engineering_plot" -> "engineering_plot"
+                            "scan_graph" -> "scan_graph"
+                            "sandbox" -> {
+                                if (!sharedGameVm.isSandboxMode) sharedGameVm.toggleSandboxMode()
+                                "science_game"
+                            }
+                            else -> "menu"
+                        }
+                        if (dest == "menu") {
+                            navController.navigate("menu") {
+                                popUpTo("splash") { inclusive = true }
+                            }
+                        } else {
+                            navController.navigate("menu") {
+                                popUpTo("splash") { inclusive = true }
+                            }
+                            navController.navigate(dest) { launchSingleTop = true }
                         }
                     })
                 }

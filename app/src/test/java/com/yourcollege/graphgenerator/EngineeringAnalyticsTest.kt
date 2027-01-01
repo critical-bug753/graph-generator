@@ -94,4 +94,23 @@ class EngineeringAnalyticsTest {
         val expPts = (0..5).map { x -> x.toDouble() to (2.0 * kotlin.math.exp(0.7 * x)) }
         assertEquals(EngineeringAnalytics.CurveFitType.EXPONENTIAL, EngineeringAnalytics.bestFit(expPts)?.type)
     }
+
+    @Test
+    fun polynomialDegree3MatchesExactCubicAndResidualsAreZero() {
+        val pts = (-3..3).map { x ->
+            val xd = x.toDouble()
+            xd to (xd * xd * xd - 2.0 * xd * xd + xd - 5.0)
+        }
+        val fit = EngineeringAnalytics.fit(pts, EngineeringAnalytics.CurveFitType.POLYNOMIAL, polyDegree = 3)
+        assertNotNull(fit)
+        assertEquals(3, fit!!.degree)
+        assertEquals(1.0, fit.rSquared, 1e-9)
+        assertEquals(1.0, fit.coefficients[0], 1e-6)
+        assertEquals(-2.0, fit.coefficients[1], 1e-6)
+        assertEquals(1.0, fit.coefficients[2], 1e-6)
+        assertEquals(-5.0, fit.coefficients[3], 1e-6)
+        val res = EngineeringAnalytics.residuals(pts, fit)
+        assertEquals(pts.size, res.size)
+        res.forEach { (_, r) -> assertEquals(0.0, r, 1e-6) }
+    }
 }

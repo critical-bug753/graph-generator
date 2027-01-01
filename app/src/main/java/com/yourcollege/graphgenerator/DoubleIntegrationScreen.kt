@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +59,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -119,18 +128,62 @@ fun DoubleIntegrationScreen(
             }
         }
 
-        // Hero Liquid Glass 2D Coordinate Canvas
+        // Segmented 2D / 3D Surface / Convergence View Switcher
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidGlass(shape = CircleShape, fillColor = lc.glassFillSoft, shadowElevation = 4.dp)
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IntegrationViewMode.entries.forEach { vmMode ->
+                val selected = viewModel.viewMode == vmMode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (selected) cs.primary else Color.Transparent, CircleShape)
+                        .clickable { viewModel.viewMode = vmMode }
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = vmMode.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        // Hero Liquid Glass Coordinate / 3D Surface / Convergence Canvas
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
             contentPadding = PaddingValues(12.dp)
         ) {
-            IntegrationCanvas(
-                viewModel = viewModel,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(215.dp)
-            )
+            when (viewModel.viewMode) {
+                IntegrationViewMode.REGION_2D -> IntegrationCanvas(
+                    viewModel = viewModel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(225.dp)
+                )
+                IntegrationViewMode.SURFACE_3D -> Surface3DCanvas(
+                    viewModel = viewModel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(225.dp)
+                )
+                IntegrationViewMode.CONVERGENCE -> ConvergenceCanvas(
+                    viewModel = viewModel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(225.dp)
+                )
+            }
         }
 
         viewModel.errorMessage?.let { msg ->
@@ -639,6 +692,241 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
             if (rightCurve != null && rightCurve.points.isNotEmpty()) {
                 val top = rightCurve.points.last()
                 drawPillLabel(rightCurve.equation, xToPx(top.x) - 48f, yToPx(top.y) + 12f, boundColor)
+            }
+        }
+    }
+}
+
+@Composable
+fun Surface3DCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val lc = LiquidColors
+    var yaw by remember { mutableFloatStateOf(0.72f) }
+    var pitch by remember { mutableFloatStateOf(0.55f) }
+
+    val gridCol = cs.outline.copy(alpha = 0.25f)
+    val lowCol = cs.primary
+    val highCol = cs.secondary
+    val baseCol = cs.tertiary
+
+    Box(
+        modifier = modifier
+            .background(lc.surfaceCanvas, RoundedCornerShape(16.dp))
+            .border(1.dp, cs.outline.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .pointerInput(Unit) {
+                detectDragGestures { change, drag ->
+                    change.consume()
+                    yaw += drag.x * 0.01f
+                    pitch = (pitch + drag.y * 0.008f).coerceIn(0.22f, 1.35f)
+                }
+            }
+            .padding(8.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val mesh = viewModel.surfaceMesh
+            if (mesh.size < 2 || mesh.first().size < 2) return@Canvas
+
+            val all = mesh.flatten()
+            val xMin = all.minOf { it.x }
+            val xMax = all.maxOf { it.x }.let { if (it - xMin < 1e-4f) xMin + 1f else it }
+            val yMin = all.minOf { it.y }
+            val yMax = all.maxOf { it.y }.let { if (it - yMin < 1e-4f) yMin + 1f else it }
+            val zMin = minOf(0f, viewModel.zMin)
+            val zMax = maxOf(viewModel.zMax, zMin + 0.5f)
+            val xMid = (xMin + xMax) / 2f
+            val yMid = (yMin + yMax) / 2f
+            val zMid = (zMin + zMax) / 2f
+            val xSpan = (xMax - xMin).coerceAtLeast(1e-4f)
+            val ySpan = (yMax - yMin).coerceAtLeast(1e-4f)
+            val zSpan = (zMax - zMin).coerceAtLeast(1e-4f)
+
+            val scaleBase = 1f
+            val cyaw = cos(yaw); val syaw = sin(yaw)
+            val cpitch = cos(pitch); val spitch = sin(pitch)
+
+            fun rawProject(x: Float, y: Float, z: Float): Offset {
+                val nx = (x - xMid) / (xSpan * 0.5f)
+                val ny = (y - yMid) / (ySpan * 0.5f)
+                val nz = (z - zMid) / (zSpan * 0.5f) * 0.72f
+                val rx = nx * cyaw - ny * syaw
+                val ry = nx * syaw + ny * cyaw
+                val py = ry * spitch - nz * cpitch
+                return Offset(rx * scaleBase, py * scaleBase)
+            }
+
+            // Auto-fit projected 3D bounding box (both surface & z=0 footprint) with generous padding
+            val rawPts = all.flatMap { listOf(rawProject(it.x, it.y, it.z), rawProject(it.x, it.y, 0f)) }
+            val rMinX = rawPts.minOf { it.x }
+            val rMaxX = rawPts.maxOf { it.x }
+            val rMinY = rawPts.minOf { it.y }
+            val rMaxY = rawPts.maxOf { it.y }
+            val rW = (rMaxX - rMinX).coerceAtLeast(1e-3f)
+            val rH = (rMaxY - rMinY).coerceAtLeast(1e-3f)
+            val padTopPx = 30f
+            val padSidePx = 24f
+            val padBotPx = 16f
+            val availW = (size.width - padSidePx * 2).coerceAtLeast(10f)
+            val availH = (size.height - padTopPx - padBotPx).coerceAtLeast(10f)
+            val fitScale = minOf(availW / rW, availH / rH)
+            val rCx = (rMinX + rMaxX) / 2f
+            val rCy = (rMinY + rMaxY) / 2f
+            val outCx = size.width / 2f
+            val outCy = padTopPx + availH / 2f
+
+            fun project(x: Float, y: Float, z: Float): Offset {
+                val p = rawProject(x, y, z)
+                return Offset(outCx + (p.x - rCx) * fitScale, outCy + (p.y - rCy) * fitScale)
+            }
+
+            // Draw base footprint mesh on z = 0 plane
+            val rows = mesh.size
+            val cols = mesh.first().size
+            for (i in 0 until rows step 2) {
+                val p = Path()
+                for (j in 0 until cols) {
+                    val pt = mesh[i][j]
+                    val pr = project(pt.x, pt.y, 0f)
+                    if (j == 0) p.moveTo(pr.x, pr.y) else p.lineTo(pr.x, pr.y)
+                }
+                drawPath(p, baseCol.copy(alpha = 0.25f), style = Stroke(1.5f))
+            }
+
+            // Draw translucent shaded surface quads (painter order simplified)
+            for (i in 0 until rows - 1) {
+                for (j in 0 until cols - 1) {
+                    val a = mesh[i][j]
+                    val b = mesh[i + 1][j]
+                    val c = mesh[i + 1][j + 1]
+                    val d = mesh[i][j + 1]
+                    val zAvg = (a.z + b.z + c.z + d.z) * 0.25f
+                    val t = ((zAvg - zMin) / zSpan).coerceIn(0f, 1f)
+                    val col = lerp(lowCol, highCol, t)
+                    val quad = Path().apply {
+                        val pa = project(a.x, a.y, a.z)
+                        val pb = project(b.x, b.y, b.z)
+                        val pc = project(c.x, c.y, c.z)
+                        val pd = project(d.x, d.y, d.z)
+                        moveTo(pa.x, pa.y)
+                        lineTo(pb.x, pb.y)
+                        lineTo(pc.x, pc.y)
+                        lineTo(pd.x, pd.y)
+                        close()
+                    }
+                    drawPath(quad, col.copy(alpha = 0.24f), style = Fill)
+                    drawPath(quad, col.copy(alpha = 0.72f), style = Stroke(1.2f))
+                }
+            }
+
+            // Vertical corners dropping down to base z=0
+            val corners = listOf(mesh.first().first(), mesh.first().last(), mesh.last().first(), mesh.last().last())
+            corners.forEach { pt ->
+                drawLine(gridCol, project(pt.x, pt.y, 0f), project(pt.x, pt.y, pt.z), 1.6f)
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .background(lc.glassFillStrong.copy(alpha = 0.85f), CircleShape)
+                .padding(horizontal = 9.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = "Drag to orbit · z∈[${"%.1f".format(viewModel.zMin)}, ${"%.1f".format(viewModel.zMax)}]",
+                style = GrapherMono.Small,
+                fontSize = 10.sp,
+                color = cs.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun ConvergenceCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val lc = LiquidColors
+    val gridCol = cs.outline.copy(alpha = 0.35f)
+    val tickInt = cs.onSurfaceVariant.toArgb()
+    val simpCol = cs.secondary
+    val trapCol = cs.primary
+    val midCol = cs.tertiary
+
+    Box(
+        modifier = modifier
+            .background(lc.surfaceCanvas, RoundedCornerShape(16.dp))
+            .border(1.dp, cs.outline.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .padding(8.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val data = viewModel.convergenceData
+            if (data.size < 2) return@Canvas
+
+            val padL = 96f; val padR = 26f; val padT = 30f; val padB = 38f
+            val pw = size.width - padL - padR
+            val ph = size.height - padT - padB
+            val vals = data.flatMap { listOf(it.simpson, it.trapezoidal, it.midpoint) }.filter { it.isFinite() }
+            if (vals.isEmpty()) return@Canvas
+            val minV = vals.minOrNull()!!
+            val maxV = vals.maxOrNull()!!
+            val span = (maxV - minV).let { if (it < 1e-6) 0.01 else it }
+            val lo = minV - span * 0.15
+            val hi = maxV + span * 0.15
+            val minN = data.first().n.toFloat()
+            val maxN = data.last().n.toFloat().coerceAtLeast(minN + 1f)
+
+            fun tx(n: Int) = padL + ((n - minN) / (maxN - minN)) * pw
+            fun ty(v: Double) = padT + ph - ((v - lo) / (hi - lo)).toFloat() * ph
+
+            val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+            val native = drawContext.canvas.nativeCanvas
+            val tickPaint = android.graphics.Paint().apply {
+                isAntiAlias = true
+                textSize = 20f
+                color = tickInt
+                typeface = android.graphics.Typeface.MONOSPACE
+            }
+            for (i in 0..2) {
+                val gy = padT + ph * i / 2f
+                drawLine(gridCol, Offset(padL, gy), Offset(padL + pw, gy), 1.1f, pathEffect = dash)
+                tickPaint.textAlign = android.graphics.Paint.Align.RIGHT
+                native.drawText("%.4f".format(hi - (hi - lo) * i / 2.0), padL - 8f, gy + 7f, tickPaint)
+            }
+            tickPaint.textAlign = android.graphics.Paint.Align.CENTER
+            data.forEach { pt ->
+                native.drawText("n=${pt.n}", tx(pt.n), padT + ph + 26f, tickPaint)
+            }
+
+            fun drawSeries(col: Color, selector: (ConvergencePoint) -> Double) {
+                val path = Path()
+                var started = false
+                data.forEach { pt ->
+                    val v = selector(pt)
+                    if (v.isFinite()) {
+                        val px = tx(pt.n); val py = ty(v)
+                        if (!started) { path.moveTo(px, py); started = true } else path.lineTo(px, py)
+                        drawCircle(col, 5f, Offset(px, py))
+                    }
+                }
+                if (started) drawPath(path, col, style = Stroke(3.6f, cap = StrokeCap.Round))
+            }
+            drawSeries(trapCol) { it.trapezoidal }
+            drawSeries(midCol) { it.midpoint }
+            drawSeries(simpCol) { it.simpson }
+        }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("Simpson" to simpCol, "Trap" to trapCol, "Mid" to midCol).forEach { (lbl, col) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(Modifier.size(7.dp).background(col, CircleShape))
+                    Text(lbl, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = cs.onSurfaceVariant)
+                }
             }
         }
     }

@@ -339,4 +339,21 @@ object ThemeIcons {
             }
         }.build()
     }
+
+    val Help: ImageVector by lazy {
+        ImageVector.Builder("Help", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.7f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(9.1f, 9f)
+                arcToRelative(3f, 3f, 0f, false, true, 5.8f, 1f)
+                curveTo(14.9f, 12f, 12f, 12.5f, 12f, 14.5f)
+                moveTo(12f, 18f); lineTo(12.01f, 18f)
+            }
+        }.build()
+    }
 }

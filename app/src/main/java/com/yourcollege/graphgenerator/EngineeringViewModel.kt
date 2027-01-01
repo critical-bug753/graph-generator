@@ -16,25 +16,36 @@ class EngineeringViewModel : ViewModel() {
 
     var showTrendline by mutableStateOf(false)
     var fitMode by mutableStateOf(EngineeringAnalytics.FitMode.AUTO)
+    var fitSeriesIndex by mutableStateOf(0)
+    var polyDegree by mutableStateOf(3)
+    var showResiduals by mutableStateOf(false)
+    var logScaleY by mutableStateOf(false)
 
     var equationOverlay by mutableStateOf("")
     var showEquationOverlay by mutableStateOf(false)
 
+    val safeFitSeriesIndex: Int
+        get() = fitSeriesIndex.coerceIn(0, (numSeries - 1).coerceAtLeast(0))
+
+    val fitSourcePoints: List<Pair<Double, Double>>
+        get() = dataPoints.map { it.x to it.yValues.getOrElse(safeFitSeriesIndex) { 0.0 } }
+
     val activeFit: EngineeringAnalytics.CurveFit?
         get() = if (showTrendline) {
-            EngineeringAnalytics.fitMode(
-                dataPoints.map { it.x to it.yValues.getOrElse(0) { 0.0 } },
-                fitMode
-            )
+            EngineeringAnalytics.fitMode(fitSourcePoints, fitMode, polyDegree)
         } else {
             null
         }
 
+    val residualPoints: List<Pair<Double, Double>>
+        get() {
+            val fit = activeFit ?: return emptyList()
+            return EngineeringAnalytics.residuals(fitSourcePoints, fit)
+        }
+
     val linearFit: EngineeringAnalytics.LinearFit?
         get() = if (showTrendline) {
-            EngineeringAnalytics.linearRegression(
-                dataPoints.map { it.x to it.yValues.getOrElse(0) { 0.0 } }
-            )
+            EngineeringAnalytics.linearRegression(fitSourcePoints)
         } else {
             null
         }
@@ -55,12 +66,12 @@ class EngineeringViewModel : ViewModel() {
 
         val oldLabels = seriesLabels.toList()
         numSeries = safeCount
+        fitSeriesIndex = fitSeriesIndex.coerceIn(0, safeCount - 1)
         seriesLabels.clear()
         for (i in 0 until safeCount) {
             seriesLabels.add(oldLabels.getOrNull(i) ?: "Series ${i + 1}")
         }
 
-        // Preserve existing points by padding or trimming yValues
         val updated = dataPoints.map { point ->
             val adjustedYs = List(safeCount) { i -> point.yValues.getOrElse(i) { 0.0 } }
             point.copy(yValues = adjustedYs)
@@ -98,6 +109,7 @@ class EngineeringViewModel : ViewModel() {
         val count = labels.size.coerceIn(1, 5)
         xAxisTitle = xTitle.ifBlank { "X Axis" }
         numSeries = count
+        fitSeriesIndex = fitSeriesIndex.coerceIn(0, count - 1)
         seriesLabels.clear()
         for (i in 0 until count) {
             seriesLabels.add(labels.getOrNull(i)?.ifBlank { "Series ${i + 1}" } ?: "Series ${i + 1}")

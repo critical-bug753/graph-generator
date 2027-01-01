@@ -31,6 +31,21 @@ enum class QuadratureMethod(val label: String) {
     MIDPOINT("Midpoint")
 }
 
+enum class IntegrationViewMode(val label: String) {
+    REGION_2D("2D"),
+    SURFACE_3D("3D Surface"),
+    CONVERGENCE("Converge")
+}
+
+data class SurfacePoint(val x: Float, val y: Float, val z: Float)
+
+data class ConvergencePoint(
+    val n: Int,
+    val simpson: Double,
+    val trapezoidal: Double,
+    val midpoint: Double
+)
+
 data class IntegrationPreset(
     val name: String,
     val a: String,
@@ -49,6 +64,7 @@ class DoubleIntegrationViewModel : ViewModel() {
     var integrand by mutableStateOf("1")
 
     var method by mutableStateOf(QuadratureMethod.SIMPSON)
+    var viewMode by mutableStateOf(IntegrationViewMode.REGION_2D)
     var subdivisions by mutableStateOf(100)
 
     var result by mutableStateOf(0.0)
@@ -58,7 +74,11 @@ class DoubleIntegrationViewModel : ViewModel() {
 
     val methodComparison = mutableStateMapOf<QuadratureMethod, Double>()
     val boundaryCurves = mutableStateListOf<BoundaryCurve>()
+    val surfaceMesh = mutableStateListOf<List<SurfacePoint>>()
+    val convergenceData = mutableStateListOf<ConvergencePoint>()
     var plotBounds by mutableStateOf(RectBounds(-1f, 1f, -1f, 1f))
+    var zMin by mutableStateOf(0f)
+    var zMax by mutableStateOf(1f)
 
     private var calcJob: Job? = null
 
@@ -72,6 +92,7 @@ class DoubleIntegrationViewModel : ViewModel() {
             IntegrationPreset("Semicircle", "-1", "1", "0", "sqrt(1-x^2)", "1", true),
             IntegrationPreset("x = y²", "0", "1", "y^2", "y", "1", false)
         )
+        private val CONVERGENCE_STEPS = listOf(6, 12, 24, 48, 80)
     }
 
     fun applyPreset(preset: IntegrationPreset, async: Boolean = true) {
@@ -86,7 +107,6 @@ class DoubleIntegrationViewModel : ViewModel() {
 
     fun toggleOrder(async: Boolean = true) {
         isVerticalStrip = !isVerticalStrip
-        // Swap variable names inside the inner boundary strings for user convenience
         innerLower = swapXY(innerLower)
         innerUpper = swapXY(innerUpper)
         if (async) calculateAsync() else calculate()
@@ -123,7 +143,11 @@ class DoubleIntegrationViewModel : ViewModel() {
         val curves: List<BoundaryCurve> = emptyList(),
         val bounds: RectBounds? = null,
         val value: Double = Double.NaN,
-        val comparison: Map<QuadratureMethod, Double> = emptyMap()
+        val comparison: Map<QuadratureMethod, Double> = emptyMap(),
+        val mesh: List<List<SurfacePoint>> = emptyList(),
+        val zMin: Float = 0f,
+        val zMax: Float = 1f,
+        val convergence: List<ConvergencePoint> = emptyList()
     )
 
     fun calculateAsync() {
@@ -163,14 +187,18 @@ class DoubleIntegrationViewModel : ViewModel() {
     private fun applyOutput(out: CalculationOutput) {
         errorMessage = out.errorMessage
         boundaryCurves.clear()
-        if (out.curves.isNotEmpty()) {
-            boundaryCurves.addAll(out.curves)
-        }
+        if (out.curves.isNotEmpty()) boundaryCurves.addAll(out.curves)
         out.bounds?.let { plotBounds = it }
         methodComparison.clear()
+        surfaceMesh.clear()
+        convergenceData.clear()
         if (out.errorMessage == null) {
             result = out.value
             methodComparison.putAll(out.comparison)
+            surfaceMesh.addAll(out.mesh)
+            zMin = out.zMin
+            zMax = out.zMax
+            convergenceData.addAll(out.convergence)
         }
     }
 
@@ -257,7 +285,58 @@ class DoubleIntegrationViewModel : ViewModel() {
                 computeIntegralValue(a, b, g1Str, g2Str, fStr, m, n, vertical)
             }
             val value = cmp[quadMethod] ?: Double.NaN
-            CalculationOutput(curves = curves, bounds = bounds, value = value, comparison = cmp)
+
+            // Build 15x15 3D surface mesh over region D
+            val mesh = mutableListOf<List<SurfacePoint>>()
+            var minZ = Float.MAX_VALUE
+            var maxZ = -Float.MAX_VALUE
+            val fMesh = ExpressionBuilder(fStr).variables("x", "y").functions(customFunctions).build()
+            val meshRes = 14
+            for (i in 0..meshRes) {
+                val u = a + (b - a) * i / meshRes
+                g1Expr.setVariable(outerVar, u)
+                g2Expr.setVariable(outerVar, u)
+                val vStart = g1Expr.evaluate()
+                val vEnd = g2Expr.evaluate()
+                val row = mutableListOf<SurfacePoint>()
+                for (j in 0..meshRes) {
+                    val v = vStart + (vEnd - vStart) * j / meshRes
+                    val x = if (vertical) u else v
+                    val y = if (vertical) v else u
+                    fMesh.setVariable("x", x)
+                    fMesh.setVariable("y", y)
+                    val z = runCatching { fMesh.evaluate() }.getOrDefault(0.0)
+                    val zf = if (z.isFinite()) z.toFloat() else 0f
+                    minZ = min(minZ, zf)
+                    maxZ = max(maxZ, zf)
+                    row.add(SurfacePoint(x.toFloat(), y.toFloat(), zf))
+                }
+                mesh.add(row)
+            }
+            if (!minZ.isFinite() || !maxZ.isFinite()) {
+                minZ = 0f; maxZ = 1f
+            }
+
+            // Compute fast convergence curve across increasing grid resolutions
+            val convergence = CONVERGENCE_STEPS.map { stepN ->
+                ConvergencePoint(
+                    n = stepN,
+                    simpson = computeIntegralValue(a, b, g1Str, g2Str, fStr, QuadratureMethod.SIMPSON, stepN, vertical),
+                    trapezoidal = computeIntegralValue(a, b, g1Str, g2Str, fStr, QuadratureMethod.TRAPEZOIDAL, stepN, vertical),
+                    midpoint = computeIntegralValue(a, b, g1Str, g2Str, fStr, QuadratureMethod.MIDPOINT, stepN, vertical)
+                )
+            }
+
+            CalculationOutput(
+                curves = curves,
+                bounds = bounds,
+                value = value,
+                comparison = cmp,
+                mesh = mesh,
+                zMin = minZ,
+                zMax = maxZ,
+                convergence = convergence
+            )
         } catch (e: Exception) {
             CalculationOutput(errorMessage = "Math Error: ${e.message}")
         }

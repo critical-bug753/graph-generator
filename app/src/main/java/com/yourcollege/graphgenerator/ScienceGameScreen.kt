@@ -29,7 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -39,6 +42,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +107,7 @@ fun ScienceGameScreen(
     val cs = MaterialTheme.colorScheme
     val lc = LiquidColors
     val (isDark, toggleTheme) = LocalThemeToggle.current
+    var showSandboxDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.attachPrefs(context)
@@ -243,6 +248,7 @@ fun ScienceGameScreen(
                     xMax = viewModel.xMax,
                     userColor = userColor,
                     drawProgress = drawProgress.value,
+                    extraCurves = if (viewModel.isSandboxMode) viewModel.extraSandboxPoints else emptyList(),
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -362,6 +368,47 @@ fun ScienceGameScreen(
                     )
                 }
             }
+        } else {
+            // Compact Sandbox controls row: domain range + multi-curve overlay
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlassPressSurface(
+                    onClick = { showSandboxDialog = true },
+                    shape = CircleShape,
+                    fillColor = lc.glassFill,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.height(26.dp)
+                ) {
+                    Text(
+                        text = "x∈[${"%.1f".format(viewModel.xMin)}, ${"%.1f".format(viewModel.xMax)}] · +f₂",
+                        style = GrapherMono.Small,
+                        fontSize = 10.sp,
+                        color = cs.primary,
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    )
+                }
+                viewModel.extraSandboxEquations.forEachIndexed { idx, eq ->
+                    GlassPressSurface(
+                        onClick = { viewModel.removeExtraSandboxCurve(idx) },
+                        shape = CircleShape,
+                        fillColor = if (idx == 0) cs.primaryContainer else cs.tertiaryContainer,
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.height(26.dp)
+                    ) {
+                        Text(
+                            text = "f${idx + 2}: $eq ×",
+                            style = GrapherMono.Small,
+                            fontSize = 10.sp,
+                            color = if (idx == 0) cs.onPrimaryContainer else cs.onTertiaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                    }
+                }
+            }
         }
 
         if (viewModel.showHint && viewModel.currentHint.isNotBlank()) {
@@ -475,6 +522,64 @@ fun ScienceGameScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (showSandboxDialog) {
+        var minText by remember { mutableStateOf(viewModel.xMin.toString()) }
+        var maxText by remember { mutableStateOf(viewModel.xMax.toString()) }
+        var extraEq by remember { mutableStateOf("") }
+        GlassDialogOverlay(
+            visible = true,
+            title = "Sandbox Range & Curves",
+            onDismiss = { showSandboxDialog = false },
+            actions = {
+                TextButton(onClick = { showSandboxDialog = false }) { Text("Close") }
+                Button(
+                    shape = CircleShape,
+                    onClick = {
+                        val nMin = minText.toDoubleOrNull()
+                        val nMax = maxText.toDoubleOrNull()
+                        if (nMin != null && nMax != null && nMax - nMin >= 0.1) {
+                            viewModel.setSandboxDomain(nMin, nMax)
+                        }
+                        if (extraEq.isNotBlank()) {
+                            viewModel.addExtraSandboxCurve(extraEq)
+                        }
+                        showSandboxDialog = false
+                    }
+                ) { Text("Apply") }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GlassInputField(
+                        label = "xMin",
+                        value = minText,
+                        onValueChange = { minText = it },
+                        keyboardType = KeyboardType.Decimal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    GlassInputField(
+                        label = "xMax",
+                        value = maxText,
+                        onValueChange = { maxText = it },
+                        keyboardType = KeyboardType.Decimal,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (viewModel.extraSandboxEquations.size < 2) {
+                    GlassInputField(
+                        label = "Overlay curve f${viewModel.extraSandboxEquations.size + 2}(x)",
+                        value = extraEq,
+                        onValueChange = { extraEq = it },
+                        placeholder = "cos(x)"
+                    )
                 }
             }
         }

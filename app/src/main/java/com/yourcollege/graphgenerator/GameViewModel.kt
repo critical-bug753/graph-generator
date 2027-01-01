@@ -53,6 +53,8 @@ class GameViewModel : ViewModel() {
 
     val userDataPoints = mutableStateListOf<DataPoint>()
     val targetDataPoints = mutableStateListOf<DataPoint>()
+    val extraSandboxEquations = mutableStateListOf<String>()
+    val extraSandboxPoints = mutableStateListOf<List<DataPoint>>()
 
     var isEvaluating by mutableStateOf(false)
     var evaluateTrigger by mutableStateOf(0)
@@ -143,8 +145,53 @@ class GameViewModel : ViewModel() {
             xMax = 6.28
             evaluateTrigger++
             if (userEquation.isNotBlank()) evaluateUserEquation(silent = true)
+            resampleExtraSandboxCurves()
         } else {
+            extraSandboxPoints.clear()
             generateTargetGraph(level)
+        }
+    }
+
+    fun setSandboxDomain(newMin: Double, newMax: Double) {
+        if (!newMin.isFinite() || !newMax.isFinite() || newMax - newMin < 0.1) return
+        xMin = newMin
+        xMax = newMax
+        if (userEquation.isNotBlank()) evaluateUserEquation(silent = true)
+        resampleExtraSandboxCurves()
+    }
+
+    fun addExtraSandboxCurve(equation: String): Boolean {
+        val clean = equation.trim()
+        if (clean.isEmpty() || extraSandboxEquations.size >= 2) return false
+        val check = MathEngine.trySample(clean, xMin, xMax, 240)
+        if (!check.valid) return false
+        extraSandboxEquations.add(clean)
+        extraSandboxPoints.add(check.points)
+        return true
+    }
+
+    fun removeExtraSandboxCurve(index: Int) {
+        if (index in extraSandboxEquations.indices) {
+            extraSandboxEquations.removeAt(index)
+        }
+        if (index in extraSandboxPoints.indices) {
+            extraSandboxPoints.removeAt(index)
+        }
+    }
+
+    private fun resampleExtraSandboxCurves() {
+        val copy = extraSandboxEquations.toList()
+        val domainMin = xMin
+        val domainMax = xMax
+        viewModelScope.launch(Dispatchers.Default) {
+            val resampled = copy.map { eq ->
+                val res = MathEngine.trySample(eq, domainMin, domainMax, 240)
+                if (res.valid) res.points else emptyList()
+            }
+            withContext(Dispatchers.Main) {
+                extraSandboxPoints.clear()
+                extraSandboxPoints.addAll(resampled)
+            }
         }
     }
 
