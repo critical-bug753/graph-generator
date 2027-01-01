@@ -1002,7 +1002,7 @@ fun shareEngineeringCsv(context: Context, viewModel: EngineeringViewModel) {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Graph Generator Data (${viewModel.xAxisTitle} vs ${viewModel.yAxisTitle})")
+            putExtra(Intent.EXTRA_SUBJECT, "Grapher Data (${viewModel.xAxisTitle} vs ${viewModel.yAxisTitle})")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(shareIntent, "Share CSV Data"))
