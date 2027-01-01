@@ -57,6 +57,27 @@ object TableParser {
                 null
             }
         }
+
+        /**
+         * Converts all detected columns (up to 5 Y-series) into multi-series [EngineeringDataPoint]s.
+         * Rows with non-finite X are skipped; missing Y cells fall back to 0.0.
+         */
+        fun toEngineeringPayload(): Triple<String, List<String>, List<EngineeringDataPoint>> {
+            val yCount = (columnCount - 1).coerceIn(1, 5)
+            val xTitle = headers.getOrNull(0)?.takeIf { it.isNotBlank() } ?: "X Axis"
+            val yLabels = List(yCount) { i ->
+                headers.getOrNull(i + 1)?.takeIf { it.isNotBlank() } ?: "Series ${i + 1}"
+            }
+            val pts = rows.mapNotNull { row ->
+                val x = row.getOrNull(0) ?: return@mapNotNull null
+                if (!x.isFinite()) return@mapNotNull null
+                val ys = List(yCount) { i ->
+                    row.getOrNull(i + 1)?.takeIf { it.isFinite() } ?: 0.0
+                }
+                EngineeringDataPoint(x = x, yValues = ys)
+            }
+            return Triple(xTitle, yLabels, pts)
+        }
     }
 
     /**
@@ -133,7 +154,7 @@ object TableParser {
         }
 
         // 6. Header row = labels; remaining rows = numeric pairs with NaN placeholders
-        val headers = (0 until colCount).map { c -> grid[0]?.get(c)?.text?.trim().orEmpty() }
+        val headers = (0 until colCount).map { c -> grid[0][c]?.text?.trim().orEmpty() }
 
         val dataRows = mutableListOf<List<Double>>()
         for (r in 1 until grid.size) {
@@ -166,7 +187,7 @@ object TableParser {
             .flatMap { it.elements }
             .mapNotNull { e ->
                 val b = e.boundingBox
-                if (b == null || b.isEmpty) null else MNode(e.text, b, e.confidence ?: 1.0f)
+                if (b == null || b.isEmpty) null else MNode(e.text, b, e.confidence)
             }
 
     /** Merges horizontally-close, vertically-aligned fragments (e.g. "1" "2" -> "12"). */

@@ -13,7 +13,22 @@ class EngineeringViewModel : ViewModel() {
     var numSeries by mutableStateOf(1)
     val seriesLabels = mutableStateListOf<String>("Series 1")
     val dataPoints = mutableStateListOf<EngineeringDataPoint>()
+
     var showTrendline by mutableStateOf(false)
+    var fitMode by mutableStateOf(EngineeringAnalytics.FitMode.AUTO)
+
+    var equationOverlay by mutableStateOf("")
+    var showEquationOverlay by mutableStateOf(false)
+
+    val activeFit: EngineeringAnalytics.CurveFit?
+        get() = if (showTrendline) {
+            EngineeringAnalytics.fitMode(
+                dataPoints.map { it.x to it.yValues.getOrElse(0) { 0.0 } },
+                fitMode
+            )
+        } else {
+            null
+        }
 
     val linearFit: EngineeringAnalytics.LinearFit?
         get() = if (showTrendline) {
@@ -22,6 +37,16 @@ class EngineeringViewModel : ViewModel() {
             )
         } else {
             null
+        }
+
+    val overlayPoints: List<DataPoint>
+        get() {
+            if (!showEquationOverlay || equationOverlay.isBlank() || dataPoints.size < 2) return emptyList()
+            val minX = dataPoints.minOf { it.x }
+            val maxX = dataPoints.maxOf { it.x }
+            if (maxX - minX < 1e-9) return emptyList()
+            val sampled = MathEngine.trySample(equationOverlay, minX, maxX, 120)
+            return if (sampled.valid) sampled.points.filter { it.y.isFinite() } else emptyList()
         }
 
     fun configureSeries(count: Int) {

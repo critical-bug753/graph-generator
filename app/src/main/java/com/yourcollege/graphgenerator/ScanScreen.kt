@@ -93,6 +93,9 @@ class ScanViewModel : ViewModel() {
     val parsedPoints = mutableStateListOf<DataPoint>()
     var parsedTable by mutableStateOf<TableParser.ParsedTable?>(null)
         private set
+    var liveCells by mutableStateOf<List<TableParser.ParsedCell>>(emptyList())
+        private set
+    private var hasManualEdits = false
     var isParsing by mutableStateOf(false)
         private set
     var isFrozen by mutableStateOf(false)
@@ -106,6 +109,8 @@ class ScanViewModel : ViewModel() {
     fun clearPoints() {
         stabilizer.reset()
         parsedTable = null
+        liveCells = emptyList()
+        hasManualEdits = false
         parsedPoints.clear()
         statusMessage = "Align a numeric table to the camera"
     }
@@ -119,11 +124,13 @@ class ScanViewModel : ViewModel() {
         val idx = parsedPoints.indexOfFirst { it.id == id }
         if (idx >= 0) {
             parsedPoints[idx] = DataPoint(id = id, x = newX, y = newY)
+            hasManualEdits = true
         }
     }
 
     fun removePoint(id: String) {
         parsedPoints.removeAll { it.id == id }
+        hasManualEdits = true
     }
 
     fun recognizeLive(
@@ -140,12 +147,15 @@ class ScanViewModel : ViewModel() {
         recognizer.process(image)
             .addOnSuccessListener { text ->
                 val table = TableParser.parse(text, frameWidth, frameHeight)
+                liveCells = table?.cells?.flatten()?.filterNotNull().orEmpty()
                 val stable = stabilizer.push(table)
                 if (stable != null) {
                     parsedTable = stable
+                    hasManualEdits = false
                     parsedPoints.clear()
                     parsedPoints.addAll(stable.dataPoints)
-                    statusMessage = "Captured ${stable.dataPoints.size} point(s) — tap Freeze or Send"
+                    val seriesNote = if (stable.columnCount > 2) " (${stable.columnCount - 1} Y-series)" else ""
+                    statusMessage = "Captured ${stable.dataPoints.size} pt(s)$seriesNote — Freeze or Send"
                 } else if (parsedPoints.isEmpty()) {
                     statusMessage = if (table != null && table.rowCount > 0) {
                         "Hold steady… detecting ${table.gridSignature} table"
@@ -168,11 +178,14 @@ class ScanViewModel : ViewModel() {
         recognizer.process(image)
             .addOnSuccessListener { text ->
                 val table = TableParser.parse(text, frameWidth, frameHeight)
+                liveCells = table?.cells?.flatten()?.filterNotNull().orEmpty()
                 if (table != null && table.dataPoints.isNotEmpty()) {
                     parsedTable = table
+                    hasManualEdits = false
                     parsedPoints.clear()
                     parsedPoints.addAll(table.dataPoints)
-                    statusMessage = "Extracted ${table.dataPoints.size} point(s) from image"
+                    val seriesNote = if (table.columnCount > 2) " (${table.columnCount - 1} Y-series)" else ""
+                    statusMessage = "Extracted ${table.dataPoints.size} pt(s)$seriesNote from image"
                 } else {
                     statusMessage = "No numeric table found in image"
                 }
@@ -182,7 +195,11 @@ class ScanViewModel : ViewModel() {
     }
 
     fun buildEngineeringPayload(): Triple<String, List<String>, List<EngineeringDataPoint>> {
-        val headers = parsedTable?.headers?.filter { it.isNotBlank() }.orEmpty()
+        val table = parsedTable
+        if (!hasManualEdits && table != null && table.columnCount >= 2 && table.dataPoints.isNotEmpty()) {
+            return table.toEngineeringPayload()
+        }
+        val headers = table?.headers?.filter { it.isNotBlank() }.orEmpty()
         val xTitle = headers.getOrNull(0) ?: "X Axis"
         val yLabel = headers.getOrNull(1) ?: "Scanned Y"
         val engPoints = parsedPoints.map { pt ->
@@ -415,6 +432,34 @@ fun ScanScreen(
                     drawRect(maskColor, Offset(0f, m), Size(m, h - 2 * m))
                     drawRect(maskColor, Offset(w - m, m), Size(m, h - 2 * m))
 
+                    // Live OCR cell bounding boxes overlay (normalized [0,1] bounds from TableParser)
+                    if (!viewModel.isFrozen && viewModel.liveCells.isNotEmpty()) {
+                        val boxStroke = 1.5.dp.toPx()
+                        val boxRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        viewModel.liveCells.forEach { cell ->
+                            val b = cell.bounds
+                            val isNum = TableParser.isNumericToken(cell.text)
+                            val col = if (isNum) cs.secondary else cs.primary
+                            val left = b.left.coerceIn(0f, 1f) * w
+                            val top = b.top.coerceIn(0f, 1f) * h
+                            val cw = (b.width().coerceIn(0.02f, 1f) * w).coerceAtMost(w - left)
+                            val ch = (b.height().coerceIn(0.02f, 1f) * h).coerceAtMost(h - top)
+                            drawRoundRect(
+                                color = col.copy(alpha = 0.16f),
+                                topLeft = Offset(left, top),
+                                size = Size(cw, ch),
+                                cornerRadius = boxRadius
+                            )
+                            drawRoundRect(
+                                color = col.copy(alpha = 0.85f),
+                                topLeft = Offset(left, top),
+                                size = Size(cw, ch),
+                                cornerRadius = boxRadius,
+                                style = Stroke(width = boxStroke)
+                            )
+                        }
+                    }
+
                     // Subtle L-shaped corner brackets
                     drawLine(bracketColor, Offset(m, m), Offset(m + len, m), stroke, StrokeCap.Round)
                     drawLine(bracketColor, Offset(m, m), Offset(m, m + len), stroke, StrokeCap.Round)
@@ -626,7 +671,11 @@ fun ScanScreen(
                             .shadow(12.dp, CircleShape, ambientColor = lc.primaryGlow, spotColor = lc.primaryGlow)
                     ) {
                         Text(
-                            text = "Send ${viewModel.parsedPoints.size} Points to Multi-Plot",
+                            text = if (viewModel.parsedTable != null && viewModel.parsedTable!!.columnCount > 2) {
+                                "Send ${viewModel.parsedTable!!.rowCount} Rows (${(viewModel.parsedTable!!.columnCount - 1).coerceAtMost(5)} Series) to Multi-Plot"
+                            } else {
+                                "Send ${viewModel.parsedPoints.size} Points to Multi-Plot"
+                            },
                             style = MaterialTheme.typography.labelLarge
                         )
                     }

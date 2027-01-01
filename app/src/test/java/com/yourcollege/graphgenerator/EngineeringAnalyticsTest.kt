@@ -50,4 +50,48 @@ class EngineeringAnalyticsTest {
         assertEquals(3.0, parsed.dataPoints[1].x, 1e-9)
         assertEquals(4.0, parsed.dataPoints[1].yValues[0], 1e-9)
     }
+
+    @Test
+    fun quadraticFitMatchesExactParabola() {
+        val pts = (-2..3).map { x -> x.toDouble() to (2.0 * x * x - 3.0 * x + 1.0) }
+        val fit = EngineeringAnalytics.fit(pts, EngineeringAnalytics.CurveFitType.QUADRATIC)
+        assertNotNull(fit)
+        assertEquals(1.0, fit!!.rSquared, 1e-9)
+        assertEquals(2.0, fit.coefficients[0], 1e-6)
+        assertEquals(-3.0, fit.coefficients[1], 1e-6)
+        assertEquals(1.0, fit.coefficients[2], 1e-6)
+        assertEquals(fit.predict(4.0), 21.0, 1e-6)
+    }
+
+    @Test
+    fun exponentialFitMatchesExactGrowth() {
+        val pts = (0..4).map { x -> x.toDouble() to (3.0 * kotlin.math.exp(0.5 * x)) }
+        val fit = EngineeringAnalytics.fit(pts, EngineeringAnalytics.CurveFitType.EXPONENTIAL)
+        assertNotNull(fit)
+        assertEquals(1.0, fit!!.rSquared, 1e-9)
+        assertEquals(3.0, fit.coefficients[0], 1e-6)
+        assertEquals(0.5, fit.coefficients[1], 1e-6)
+    }
+
+    @Test
+    fun powerFitMatchesExactPowerLaw() {
+        val pts = listOf(1.0, 2.0, 3.0, 4.0, 5.0).map { x -> x to (2.5 * Math.pow(x, 1.5)) }
+        val fit = EngineeringAnalytics.fit(pts, EngineeringAnalytics.CurveFitType.POWER)
+        assertNotNull(fit)
+        assertEquals(1.0, fit!!.rSquared, 1e-9)
+        assertEquals(2.5, fit.coefficients[0], 1e-6)
+        assertEquals(1.5, fit.coefficients[1], 1e-6)
+    }
+
+    @Test
+    fun bestFitSelectsAppropriateModel() {
+        val linearPts = (0..5).map { x -> x.toDouble() to (4.0 * x + 2.0) }
+        assertEquals(EngineeringAnalytics.CurveFitType.LINEAR, EngineeringAnalytics.bestFit(linearPts)?.type)
+
+        val quadPts = (-3..3).map { x -> x.toDouble() to (x * x - 2.0) }
+        assertEquals(EngineeringAnalytics.CurveFitType.QUADRATIC, EngineeringAnalytics.bestFit(quadPts)?.type)
+
+        val expPts = (0..5).map { x -> x.toDouble() to (2.0 * kotlin.math.exp(0.7 * x)) }
+        assertEquals(EngineeringAnalytics.CurveFitType.EXPONENTIAL, EngineeringAnalytics.bestFit(expPts)?.type)
+    }
 }

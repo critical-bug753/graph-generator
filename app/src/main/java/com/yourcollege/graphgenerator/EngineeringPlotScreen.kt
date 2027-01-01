@@ -2,18 +2,6 @@ package com.yourcollege.graphgenerator
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.pdf.PdfDocument
-import android.os.Bundle
-import android.os.CancellationSignal
-import android.os.ParcelFileDescriptor
-import android.print.PageRange
-import android.print.PrintAttributes
-import android.print.PrintDocumentAdapter
-import android.print.PrintDocumentInfo
-import android.print.PrintManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,7 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -75,16 +64,12 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.github.mikephil.charting.charts.LineChart
-import com.github.mikephil.charting.components.Legend
 import com.github.mikephil.charting.components.XAxis
 import com.github.mikephil.charting.data.Entry
 import com.github.mikephil.charting.data.LineData
 import com.github.mikephil.charting.data.LineDataSet
 import com.github.mikephil.charting.interfaces.datasets.ILineDataSet
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import kotlin.math.max
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,10 +82,10 @@ fun EngineeringPlotScreen(
     val lc = LiquidColors
     val (isDark, toggleTheme) = LocalThemeToggle.current
 
-    var chartInstance by remember { mutableStateOf<LineChart?>(null) }
     var showConfig by remember { mutableStateOf(false) }
     var showSavedDialog by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
+    var showOverlayDialog by remember { mutableStateOf(false) }
     var editingPoint by remember { mutableStateOf<EngineeringDataPoint?>(null) }
 
     val csvImportLauncher = rememberLauncherForActivityResult(
@@ -237,8 +222,7 @@ fun EngineeringPlotScreen(
                         } else {
                             EngineeringGraphView(
                                 viewModel = viewModel,
-                                modifier = Modifier.fillMaxSize(),
-                                onChartCreated = { chartInstance = it }
+                                modifier = Modifier.fillMaxSize()
                             )
                             // Legend pills inside top-right corner
                             Row(
@@ -266,13 +250,22 @@ fun EngineeringPlotScreen(
                                         Text(label, fontSize = 10.sp, color = fg, maxLines = 1)
                                     }
                                 }
-                                if (viewModel.linearFit != null) {
+                                viewModel.activeFit?.let { fit ->
                                     Box(
                                         modifier = Modifier
                                             .background(cs.secondaryContainer.copy(alpha = 0.85f), CircleShape)
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
-                                        Text("Fit", fontSize = 10.sp, color = cs.onSecondaryContainer)
+                                        Text(fit.type.shortLabel, fontSize = 10.sp, color = cs.onSecondaryContainer)
+                                    }
+                                }
+                                if (viewModel.overlayPoints.isNotEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(cs.tertiaryContainer.copy(alpha = 0.85f), CircleShape)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Theory", fontSize = 10.sp, color = cs.onTertiaryContainer)
                                     }
                                 }
                             }
@@ -303,38 +296,74 @@ fun EngineeringPlotScreen(
                 }
             }
 
-            // Floating Linear Fit Readout Pill
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlass(shape = CircleShape, shadowElevation = 6.dp)
-                    .padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = viewModel.linearFit?.formatEquation() ?: "Toggle Linear Fit for regression equation",
-                    style = GrapherMono.Small,
-                    color = if (viewModel.linearFit != null) cs.onSurface else cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Box(
+            // Floating Curve Fit Readout Pill
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
                     modifier = Modifier
-                        .background(
-                            if (viewModel.showTrendline) cs.secondary else cs.surfaceContainer,
-                            CircleShape
-                        )
-                        .clickable { viewModel.showTrendline = !viewModel.showTrendline }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .fillMaxWidth()
+                        .liquidGlass(shape = CircleShape, shadowElevation = 6.dp)
+                        .padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Linear Fit",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (viewModel.showTrendline) cs.onSecondary else cs.onSurface
+                        text = viewModel.activeFit?.let { "${it.type.shortLabel}: ${it.formatEquation()}" }
+                            ?: "Enable Curve Fit for regression model",
+                        style = GrapherMono.Small,
+                        color = if (viewModel.activeFit != null) cs.onSurface else cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                if (viewModel.showTrendline) cs.secondary else cs.surfaceContainer,
+                                CircleShape
+                            )
+                            .clickable { viewModel.showTrendline = !viewModel.showTrendline }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (viewModel.showTrendline) viewModel.fitMode.label else "Fit",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (viewModel.showTrendline) cs.onSecondary else cs.onSurface
+                        )
+                    }
+                }
+
+                if (viewModel.showTrendline) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        EngineeringAnalytics.FitMode.entries.forEach { mode ->
+                            val selected = viewModel.fitMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .background(
+                                        if (selected) cs.primary else lc.glassFill,
+                                        CircleShape
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) Color.Transparent else cs.outline.copy(alpha = 0.35f),
+                                        CircleShape
+                                    )
+                                    .clickable { viewModel.fitMode = mode }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) cs.onPrimary else cs.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -345,6 +374,20 @@ fun EngineeringPlotScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                PlotActionPill(
+                    label = if (viewModel.showEquationOverlay && viewModel.equationOverlay.isNotBlank()) {
+                        "Theory: ${viewModel.equationOverlay}"
+                    } else {
+                        "Theory y=f(x)"
+                    },
+                    textColor = if (viewModel.showEquationOverlay && viewModel.equationOverlay.isNotBlank()) {
+                        cs.tertiary
+                    } else {
+                        cs.onSurface
+                    }
+                ) {
+                    showOverlayDialog = true
+                }
                 PlotActionPill("Import CSV", cs.onSurface) {
                     csvImportLauncher.launch(arrayOf("text/*", "application/csv"))
                 }
@@ -701,6 +744,61 @@ fun EngineeringPlotScreen(
         }
     }
 
+    // Unified Liquid Glass "Theory Equation Overlay" Popup
+    if (showOverlayDialog) {
+        var draftEq by remember { mutableStateOf(viewModel.equationOverlay) }
+        GlassDialogOverlay(
+            visible = true,
+            title = "Theory vs. Experiment",
+            onDismiss = { showOverlayDialog = false },
+            actions = {
+                if (viewModel.showEquationOverlay || viewModel.equationOverlay.isNotBlank()) {
+                    TextButton(onClick = {
+                        viewModel.equationOverlay = ""
+                        viewModel.showEquationOverlay = false
+                        showOverlayDialog = false
+                    }) { Text("Clear", color = cs.error) }
+                }
+                TextButton(onClick = { showOverlayDialog = false }) { Text("Cancel") }
+                Button(
+                    shape = CircleShape,
+                    onClick = {
+                        val trimmed = draftEq.trim()
+                        if (trimmed.isEmpty()) {
+                            viewModel.equationOverlay = ""
+                            viewModel.showEquationOverlay = false
+                            showOverlayDialog = false
+                        } else {
+                            val check = MathEngine.trySample(trimmed, 0.5, 2.0, 8)
+                            if (check.valid) {
+                                viewModel.equationOverlay = trimmed
+                                viewModel.showEquationOverlay = true
+                                showOverlayDialog = false
+                            } else {
+                                Toast.makeText(context, check.error ?: "Invalid equation", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                ) { Text("Overlay") }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Enter a theoretical curve y = f(x) to compare against your measured points (e.g. 2*x + 0.1 or exp(-x)).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant
+                )
+                GlassInputField(
+                    label = "y = f(x)",
+                    value = draftEq,
+                    onValueChange = { draftEq = it },
+                    placeholder = "2*x",
+                    labelColor = cs.tertiary
+                )
+            }
+        }
+    }
+
     // Unified Liquid Glass "Edit Data Point" Popup
     editingPoint?.let { point ->
         var editX by remember(point.id) { mutableStateOf(point.x.toString()) }
@@ -803,6 +901,7 @@ fun EngineeringGraphView(
         Color(0xFFFCD34D).toArgb()
     )
     val fitColor = cs.secondary.toArgb()
+    val theoryColor = cs.tertiary.toArgb()
 
     AndroidView(
         factory = { context ->
@@ -850,21 +949,39 @@ fun EngineeringGraphView(
                 }
                 dataSets.add(dataSet)
             }
-            viewModel.linearFit?.let { fit ->
+            viewModel.activeFit?.let { fit ->
                 val minX = dataPoints.minOf { it.x }
                 val maxX = dataPoints.maxOf { it.x }
-                val trendEntries = listOf(
-                    Entry(minX.toFloat(), fit.predict(minX).toFloat()),
-                    Entry(maxX.toFloat(), fit.predict(maxX).toFloat())
-                )
-                val trendSet = LineDataSet(trendEntries, "Linear Fit").apply {
-                    color = fitColor
+                if (maxX - minX > 1e-9) {
+                    val sampleSteps = if (fit.type == EngineeringAnalytics.CurveFitType.LINEAR) 1 else 60
+                    val trendEntries = (0..sampleSteps).mapNotNull { idx ->
+                        val x = minX + (maxX - minX) * idx / sampleSteps
+                        val y = fit.predict(x)
+                        if (y.isFinite()) Entry(x.toFloat(), y.toFloat()) else null
+                    }
+                    if (trendEntries.size >= 2) {
+                        val trendSet = LineDataSet(trendEntries, "${fit.type.shortLabel} Fit").apply {
+                            color = fitColor
+                            setDrawCircles(false)
+                            lineWidth = 2f
+                            enableDashedLine(12f, 8f, 0f)
+                            setDrawValues(false)
+                        }
+                        dataSets.add(trendSet)
+                    }
+                }
+            }
+            val theoryPts = viewModel.overlayPoints
+            if (theoryPts.size >= 2) {
+                val theoryEntries = theoryPts.map { Entry(it.x.toFloat(), it.y.toFloat()) }
+                val theorySet = LineDataSet(theoryEntries, "Theory").apply {
+                    color = theoryColor
                     setDrawCircles(false)
                     lineWidth = 2f
-                    enableDashedLine(12f, 8f, 0f)
+                    enableDashedLine(6f, 6f, 0f)
                     setDrawValues(false)
                 }
-                dataSets.add(trendSet)
+                dataSets.add(theorySet)
             }
             chart.data = LineData(dataSets)
             chart.notifyDataSetChanged()
@@ -892,116 +1009,4 @@ fun shareEngineeringCsv(context: Context, viewModel: EngineeringViewModel) {
     } catch (e: Exception) {
         Toast.makeText(context, "CSV export failed: ${e.message}", Toast.LENGTH_SHORT).show()
     }
-}
-
-fun exportEngineeringPdf(context: Context, chart: LineChart, viewModel: EngineeringViewModel) {
-    val printManager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
-    val jobName = "Engineering Report"
-    printManager.print(jobName, object : PrintDocumentAdapter() {
-        override fun onLayout(
-            oldAttributes: PrintAttributes?,
-            newAttributes: PrintAttributes,
-            cancellationSignal: CancellationSignal?,
-            callback: LayoutResultCallback,
-            extras: Bundle?
-        ) {
-            callback.onLayoutFinished(
-                PrintDocumentInfo.Builder("report.pdf")
-                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-                    .build(),
-                true
-            )
-        }
-
-        override fun onWrite(
-            pages: Array<out PageRange>?,
-            destination: ParcelFileDescriptor?,
-            cancellationSignal: CancellationSignal?,
-            callback: WriteResultCallback?
-        ) {
-            val pdfDocument = PdfDocument()
-            val pageWidth = 595
-            val pageHeight = 842
-            val margin = 28.35f
-            val page1Info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
-            val page1 = pdfDocument.startPage(page1Info)
-            val canvas1 = page1.canvas
-            val paint = Paint()
-            paint.textSize = 24f
-            paint.isFakeBoldText = true
-            paint.textAlign = Paint.Align.CENTER
-            canvas1.drawText("Engineering Characteristics Report", pageWidth / 2f, margin + 40f, paint)
-            val graphWidth = pageWidth - (2 * margin)
-            val graphHeight = 500f
-            val cw = max(1, chart.width)
-            val ch = max(1, chart.height)
-            val chartBitmap = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-            chart.draw(Canvas(chartBitmap))
-            val scaledGraph = Bitmap.createScaledBitmap(chartBitmap, graphWidth.toInt(), graphHeight.toInt(), true)
-            canvas1.drawBitmap(scaledGraph, margin, margin + 80f, paint)
-            paint.textAlign = Paint.Align.LEFT
-            paint.textSize = 14f
-            paint.isFakeBoldText = false
-            canvas1.drawText("X-Axis: ${viewModel.xAxisTitle}", margin + 20f, margin + 610f, paint)
-            canvas1.drawText("Y-Axis: ${viewModel.yAxisTitle}", margin + 20f, margin + 630f, paint)
-            viewModel.linearFit?.let { fit ->
-                canvas1.drawText("Linear Fit: ${fit.formatEquation()}", margin + 20f, margin + 655f, paint)
-            }
-            paint.textSize = 12f
-            paint.color = android.graphics.Color.GRAY
-            paint.textAlign = Paint.Align.RIGHT
-            canvas1.drawText("by Critical Bug", pageWidth - margin, pageHeight - margin, paint)
-            pdfDocument.finishPage(page1)
-
-            var dataIndex = 0
-            var pageNum = 2
-            while (dataIndex < viewModel.dataPoints.size) {
-                val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create()
-                val page = pdfDocument.startPage(pageInfo)
-                val canvas = page.canvas
-                var currentY = margin + 40f
-                paint.color = android.graphics.Color.BLACK
-                paint.textSize = 18f
-                paint.isFakeBoldText = true
-                paint.textAlign = Paint.Align.LEFT
-                canvas.drawText("Numerical Data Table (Cont.)", margin, currentY, paint)
-                currentY += 40f
-                paint.textSize = 12f
-                canvas.drawText("X (${viewModel.xAxisTitle})", margin, currentY, paint)
-                viewModel.seriesLabels.forEachIndexed { i, label ->
-                    canvas.drawText(label, margin + 120f + (i * 85f), currentY, paint)
-                }
-                currentY += 10f
-                canvas.drawLine(margin, currentY, pageWidth - margin, currentY, paint)
-                currentY += 25f
-                paint.isFakeBoldText = false
-                while (dataIndex < viewModel.dataPoints.size && currentY < pageHeight - margin - 20f) {
-                    val point = viewModel.dataPoints[dataIndex]
-                    canvas.drawText("%.2f".format(point.x), margin, currentY, paint)
-                    point.yValues.forEachIndexed { i, y ->
-                        canvas.drawText("%.2f".format(y), margin + 120f + (i * 85f), currentY, paint)
-                    }
-                    currentY += 20f
-                    dataIndex++
-                }
-                pdfDocument.finishPage(page)
-                pageNum++
-            }
-            val fd = destination?.fileDescriptor
-            if (fd == null) {
-                pdfDocument.close()
-                callback?.onWriteFailed("Destination file descriptor was null")
-                return
-            }
-            try {
-                FileOutputStream(fd).use { pdfDocument.writeTo(it) }
-            } catch (e: IOException) {
-                callback?.onWriteFailed(e.toString())
-                return
-            } finally {
-                pdfDocument.close()
-            }
-            callback?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
-        }
-    }, null)
 }

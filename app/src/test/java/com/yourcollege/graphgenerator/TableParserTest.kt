@@ -100,4 +100,25 @@ class TableParserTest {
         stabilizer.reset()
         assertNull(stabilizer.push(t3x2))
     }
+
+    @Test
+    fun toEngineeringPayloadPreservesMultiColumnSeries() {
+        val table = TableParser.ParsedTable(
+            headers = listOf("I (A)", "V1", "V2", "V3"),
+            rows = listOf(
+                listOf(1.0, 2.0, 2.1, 1.9),
+                listOf(Double.NaN, 3.0, 3.1, 2.9),
+                listOf(2.0, 4.0, Double.NaN, 3.8)
+            ),
+            columnCount = 4,
+            rowCount = 3,
+            cells = emptyList()
+        )
+        val (xTitle, labels, points) = table.toEngineeringPayload()
+        assertEquals("I (A)", xTitle)
+        assertEquals(listOf("V1", "V2", "V3"), labels)
+        assertEquals(2, points.size)
+        assertEquals(listOf(2.0, 2.1, 1.9), points[0].yValues)
+        assertEquals(listOf(4.0, 0.0, 3.8), points[1].yValues)
+    }
 }

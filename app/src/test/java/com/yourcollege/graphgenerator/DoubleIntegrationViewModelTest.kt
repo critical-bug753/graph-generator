@@ -80,4 +80,25 @@ class DoubleIntegrationViewModelTest {
         vm.selectMethod(QuadratureMethod.MIDPOINT, async = false)
         assertEquals(1.0, vm.result, 0.01)
     }
+
+    @Test
+    fun dxDyOrderMatchesHorizontalRegionArea() {
+        val vm = DoubleIntegrationViewModel()
+        // Preset "x = y²": outer y in [0, 1], inner x in [y^2, y], integrand 1 -> area = 1/6
+        val preset = DoubleIntegrationViewModel.PRESETS.last()
+        vm.applyPreset(preset, async = false)
+        assertTrue("expected no error, got ${vm.errorMessage}", vm.errorMessage == null)
+        assertEquals(1.0 / 6.0, vm.result, 0.01)
+        assertEquals(false, vm.isVerticalStrip)
+    }
+
+    @Test
+    fun methodComparisonPopulatesAllThreeRules() {
+        val vm = DoubleIntegrationViewModel()
+        vm.applyPreset(DoubleIntegrationViewModel.PRESETS.first(), async = false)
+        assertEquals(3, vm.methodComparison.size)
+        QuadratureMethod.entries.forEach { method ->
+            assertEquals(1.0, vm.methodComparison[method] ?: Double.NaN, 0.01)
+        }
+    }
 }

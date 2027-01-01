@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,6 +69,7 @@ fun DoubleIntegrationScreen(
     navController: NavController,
     viewModel: DoubleIntegrationViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val lc = LiquidColors
     val (isDark, toggleTheme) = LocalThemeToggle.current
@@ -99,13 +101,22 @@ fun DoubleIntegrationScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 color = cs.onBackground
             )
-            GlassIconButton(
-                icon = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
-                contentDescription = "Toggle theme",
-                size = 38.dp,
-                iconSize = 18.dp,
-                onClick = toggleTheme
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassIconButton(
+                    icon = ThemeIcons.Share,
+                    contentDescription = "Share PDF report",
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    onClick = { PdfReportExporter.shareIntegrationPdf(context, viewModel) }
+                )
+                GlassIconButton(
+                    icon = if (isDark) ThemeIcons.Sun else ThemeIcons.Moon,
+                    contentDescription = "Toggle theme",
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                    onClick = toggleTheme
+                )
+            }
         }
 
         // Hero Liquid Glass 2D Coordinate Canvas
@@ -237,13 +248,33 @@ fun DoubleIntegrationScreen(
                     )
                 }
 
-                // Integrand f(x,y) dy dx
+                // Integrand f(x,y) + interactive dy dx / dx dy order toggle
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "f(x, y)  dy dx",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "f(x, y)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant
+                        )
+                        GlassPressSurface(
+                            onClick = { viewModel.toggleOrder() },
+                            shape = CircleShape,
+                            fillColor = cs.secondaryContainer.copy(alpha = 0.85f),
+                            shadowElevation = 2.dp
+                        ) {
+                            Text(
+                                text = if (viewModel.isVerticalStrip) "dy dx ⇄" else "dx dy ⇄",
+                                style = GrapherMono.Small,
+                                fontSize = 10.sp,
+                                color = cs.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                     GlassMathField(
                         value = viewModel.integrand,
                         onValueChange = { viewModel.integrand = it },
@@ -313,6 +344,67 @@ fun DoubleIntegrationScreen(
                 modifier = Modifier.width(34.dp),
                 textAlign = TextAlign.End
             )
+        }
+
+        // Side-by-side Quadrature Method Comparison Card
+        if (viewModel.methodComparison.isNotEmpty() && viewModel.errorMessage == null) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = PaddingValues(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Method Comparison (n = ${viewModel.subdivisions})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QuadratureMethod.entries.forEach { m ->
+                            val value = viewModel.methodComparison[m]
+                            val selected = m == viewModel.method
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) cs.secondaryContainer.copy(alpha = 0.72f)
+                                        else lc.glassFillSoft
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) cs.secondary.copy(alpha = 0.6f)
+                                        else cs.outline.copy(alpha = 0.25f),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { viewModel.selectMethod(m) }
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = m.label.substringBefore(' '),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    color = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = if (value != null && value.isFinite()) "%.5f".format(value) else "—",
+                                    style = GrapherMono.Small,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) cs.onSecondaryContainer else cs.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Wide Luminous Pill CTA
@@ -483,7 +575,7 @@ fun IntegrationCanvas(viewModel: DoubleIntegrationViewModel, modifier: Modifier 
                 )
             }
 
-            // Dashed vertical bounds (left/right) in tertiary color
+            // Dashed outer bounds (vertical for dy dx, horizontal for dx dy) in tertiary color
             listOfNotNull(leftCurve, rightCurve).forEach { curve ->
                 val p0 = curve.points.firstOrNull() ?: return@forEach
                 val p1 = curve.points.lastOrNull() ?: return@forEach

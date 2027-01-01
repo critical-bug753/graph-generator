@@ -111,16 +111,24 @@ fun ScienceGameScreen(
     }
 
     val colorT = remember { Animatable(0f) }
-    LaunchedEffect(viewModel.score) {
-        val target = if (viewModel.score >= 90) 1f else (viewModel.score / 90f)
+    LaunchedEffect(viewModel.score, viewModel.isSandboxMode) {
+        val target = when {
+            viewModel.isSandboxMode -> 1f
+            viewModel.score >= 90 -> 1f
+            else -> (viewModel.score / 90f)
+        }
         colorT.animateTo(target.coerceIn(0f, 1f), tween(300, easing = LinearEasing))
     }
     val userColor = lerp(cs.error, cs.secondary, colorT.value)
 
     val drawProgress = remember { Animatable(0f) }
     LaunchedEffect(viewModel.evaluateTrigger) {
-        drawProgress.snapTo(0f)
-        drawProgress.animateTo(1f, tween(900, easing = LinearEasing))
+        if (viewModel.livePreview) {
+            drawProgress.snapTo(1f)
+        } else {
+            drawProgress.snapTo(0f)
+            drawProgress.animateTo(1f, tween(900, easing = LinearEasing))
+        }
     }
 
     // Zero-scroll single-screen layout matching Stitch GraphingGame.html
@@ -145,37 +153,40 @@ fun ScienceGameScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "Lvl ${viewModel.level} · ${viewModel.levelName}",
+                    text = if (viewModel.isSandboxMode) "Sandbox · Free-Play"
+                    else "Lvl ${viewModel.level} · ${viewModel.levelName}",
                     style = MaterialTheme.typography.titleSmall,
                     color = cs.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                Box(
-                    modifier = Modifier
-                        .background(cs.secondaryContainer.copy(alpha = 0.85f), CircleShape)
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "${viewModel.score}%",
-                        style = GrapherMono.Small,
-                        color = cs.onSecondaryContainer
-                    )
-                }
-                val best = viewModel.highScores[viewModel.level] ?: 0
-                if (best > 0) {
+                if (!viewModel.isSandboxMode) {
                     Box(
                         modifier = Modifier
-                            .liquidGlass(shape = CircleShape, shadowElevation = 2.dp)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .background(cs.secondaryContainer.copy(alpha = 0.85f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "Best $best%",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            color = cs.onSurfaceVariant
+                            text = "${viewModel.score}%",
+                            style = GrapherMono.Small,
+                            color = cs.onSecondaryContainer
                         )
+                    }
+                    val best = viewModel.highScores[viewModel.level] ?: 0
+                    if (best > 0) {
+                        Box(
+                            modifier = Modifier
+                                .liquidGlass(shape = CircleShape, shadowElevation = 2.dp)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "Best $best%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -237,59 +248,119 @@ fun ScienceGameScreen(
             }
         }
 
-        // Ultra-Slim Row of 7 Circular Glass Level Nodes + Hint
+        // Pack Selector + Sandbox & Live-Preview Toggles (single slim strip)
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (1..GameViewModel.MAX_LEVEL).forEach { idx ->
-                    val isCurrent = idx == viewModel.level
-                    val cleared = (viewModel.highScores[idx] ?: 0) >= GameViewModel.LEVEL_UP_THRESHOLD
-                    val fill = when {
-                        isCurrent -> cs.primary
-                        cleared -> cs.secondaryContainer.copy(alpha = 0.85f)
-                        else -> lc.glassFillSoft
-                    }
-                    val fg = when {
-                        isCurrent -> cs.onPrimary
-                        cleared -> cs.onSecondaryContainer
-                        else -> cs.onSurfaceVariant
-                    }
-                    GlassPressSurface(
-                        onClick = { viewModel.selectLevel(idx) },
-                        shape = CircleShape,
-                        fillColor = fill,
-                        solidAccent = isCurrent,
-                        shadowElevation = if (isCurrent) 8.dp else 2.dp,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Text(
-                            text = "$idx",
-                            style = GrapherMono.Small,
-                            fontSize = 11.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                            color = fg
-                        )
-                    }
+            LevelPack.entries.forEach { pack ->
+                val active = !viewModel.isSandboxMode && viewModel.selectedPack == pack
+                GlassPressSurface(
+                    onClick = { viewModel.selectPack(pack) },
+                    shape = CircleShape,
+                    fillColor = if (active) cs.primary else lc.glassFillSoft,
+                    solidAccent = active,
+                    shadowElevation = if (active) 5.dp else 1.dp,
+                    modifier = Modifier.height(25.dp)
+                ) {
+                    Text(
+                        text = pack.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = if (active) cs.onPrimary else cs.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 9.dp)
+                    )
                 }
             }
+            Spacer(Modifier.weight(1f))
             GlassPressSurface(
-                onClick = { viewModel.showHint = !viewModel.showHint },
+                onClick = { viewModel.toggleSandboxMode() },
                 shape = CircleShape,
-                fillColor = lc.glassFill,
-                shadowElevation = 3.dp,
-                modifier = Modifier.height(28.dp)
+                fillColor = if (viewModel.isSandboxMode) cs.tertiaryContainer else lc.glassFillSoft,
+                shadowElevation = if (viewModel.isSandboxMode) 4.dp else 1.dp,
+                modifier = Modifier.height(25.dp)
             ) {
                 Text(
-                    text = if (viewModel.showHint) "Hide" else "Hint",
+                    text = "Sandbox",
                     style = MaterialTheme.typography.labelSmall,
-                    color = cs.primary,
-                    modifier = Modifier.padding(horizontal = 12.dp)
+                    fontSize = 10.sp,
+                    color = if (viewModel.isSandboxMode) cs.onTertiaryContainer else cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 9.dp)
                 )
+            }
+            GlassPressSurface(
+                onClick = { viewModel.toggleLivePreview() },
+                shape = CircleShape,
+                fillColor = if (viewModel.livePreview) cs.secondaryContainer else lc.glassFillSoft,
+                shadowElevation = if (viewModel.livePreview) 4.dp else 1.dp,
+                modifier = Modifier.height(25.dp)
+            ) {
+                Text(
+                    text = if (viewModel.livePreview) "Live ●" else "Live",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    color = if (viewModel.livePreview) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 9.dp)
+                )
+            }
+        }
+
+        // Pack-scoped Circular Glass Level Nodes + Hint
+        if (!viewModel.isSandboxMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    viewModel.levelsInPack(viewModel.selectedPack).forEach { spec ->
+                        val isCurrent = spec.id == viewModel.level
+                        val cleared = (viewModel.highScores[spec.id] ?: 0) >= GameViewModel.LEVEL_UP_THRESHOLD
+                        val fill = when {
+                            isCurrent -> cs.primary
+                            cleared -> cs.secondaryContainer.copy(alpha = 0.85f)
+                            else -> lc.glassFillSoft
+                        }
+                        val fg = when {
+                            isCurrent -> cs.onPrimary
+                            cleared -> cs.onSecondaryContainer
+                            else -> cs.onSurfaceVariant
+                        }
+                        GlassPressSurface(
+                            onClick = { viewModel.selectLevel(spec.id) },
+                            shape = CircleShape,
+                            fillColor = fill,
+                            solidAccent = isCurrent,
+                            shadowElevation = if (isCurrent) 8.dp else 2.dp,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Text(
+                                text = "${spec.id}",
+                                style = GrapherMono.Small,
+                                fontSize = 11.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                color = fg
+                            )
+                        }
+                    }
+                }
+                GlassPressSurface(
+                    onClick = { viewModel.showHint = !viewModel.showHint },
+                    shape = CircleShape,
+                    fillColor = lc.glassFill,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.height(28.dp)
+                ) {
+                    Text(
+                        text = if (viewModel.showHint) "Hide" else "Hint",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                }
             }
         }
 

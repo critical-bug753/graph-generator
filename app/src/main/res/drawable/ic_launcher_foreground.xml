@@ -1,40 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Axes -->
+    <!-- Faint dashed axes -->
     <path
-        android:pathData="M24,76 L24,32 M24,76 L86,76"
-        android:strokeColor="#8FFFFFFF"
-        android:strokeWidth="3"
+        android:pathData="M28,54 H80 M54,28 V80"
+        android:strokeColor="#40B8C4E0"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round" />
+    <!-- Glowing cyan-to-periwinkle-to-violet sine wave matching splash icon -->
+    <path
+        android:pathData="M26,54 C33,30 43,30 54,54 C65,78 75,78 82,54"
+        android:fillColor="#00000000"
+        android:strokeWidth="5.2"
         android:strokeLineCap="round"
-        android:fillColor="#00000000" />
-    <!-- Rising graph polyline -->
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="26"
+                android:startY="54"
+                android:endX="82"
+                android:endY="54"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF2EF2D4" />
+                <item android:offset="0.5" android:color="#FF7C9AFF" />
+                <item android:offset="1" android:color="#FFC4B5FD" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Soft outer glow dot at right wave end -->
     <path
-        android:pathData="M28,66 L40,56 L50,61 L62,44 L74,50 L82,36"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000" />
-    <!-- Second dashed curve (teal) -->
+        android:fillColor="#552EF2D4"
+        android:pathData="M82,54m-6.5,0a6.5,6.5 0,1 1,13 0a6.5,6.5 0,1 1,-13 0" />
+    <!-- Crisp bright dot at right wave end -->
     <path
-        android:pathData="M28,70 L42,66 L52,68 L64,58 L74,60 L82,50"
-        android:strokeColor="#FF4FDBC8"
-        android:strokeWidth="3"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000" />
-    <!-- Data points -->
-    <path
-        android:fillColor="#FFC0C1FF"
-        android:pathData="M82,33.5m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
-    <path
-        android:fillColor="#FFC0C1FF"
-        android:pathData="M62,41.5m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
-    <path
-        android:fillColor="#FF4FDBC8"
-        android:pathData="M64,55.5m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
+        android:fillColor="#FF2EF2D4"
+        android:pathData="M82,54m-3.6,0a3.6,3.6 0,1 1,7.2 0a3.6,3.6 0,1 1,-7.2 0" />
 </vector>
